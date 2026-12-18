@@ -1,0 +1,1 @@
+{"identifier":"overlay-events","description":"Allows the local overlay to subscribe to Rust events","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}

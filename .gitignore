@@ -1,0 +1,9 @@
+/target/
+/gen/
+/.agents/
+/.env
+/.env.*
+*.local
+*.exe
+*.msi
+*.log
