@@ -8,6 +8,14 @@ The panel stays above other windows. `Alt+K` expands or collapses it; `Alt+Shift
 
 Before translating, open Settings and enter the base URL, model name, and API key for a provider that supports the OpenAI Chat Completions format. Submitting a passage sends it to that provider. The app does not run a translation model locally.
 
+## Project site
+
+[View the NioTranslate project site](https://niotranslate-landing.vercel.app/).
+
+![NioTranslate landing page with the translation panel displaying a sample input and output](docs/images/niotranslate-landing.jpg)
+
+*Figure 1. Landing page preview. The web demo uses sample translations and makes no API calls; it is not a test of the Windows application.*
+
 ## Implementation
 
 | Component | Responsibility |
