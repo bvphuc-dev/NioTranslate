@@ -10,7 +10,7 @@ Before translating, open Settings and enter the base URL, model name, and API ke
 
 ## Project site
 
-[View the NioTranslate project site](https://niotranslate-landing.vercel.app/).
+[View the NioTranslate project site](https://translate.vphuczz.tech/).
 
 ![NioTranslate landing page with the translation panel displaying a sample input and output](docs/images/niotranslate-landing.jpg)
 
