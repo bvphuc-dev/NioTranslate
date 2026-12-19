@@ -1,0 +1,17 @@
+@media (forced-colors: none) {
+  .vertical-host .glass-surface { background:radial-gradient(68px 38px at 6px 0,#def1ff0a,transparent 85%),linear-gradient(150deg,#ffffff05,transparent 43%),var(--surface);box-shadow:inset 1px 0 #e7f3ff19,inset 0 -1px #0002; }
+  .vertical-host[data-theme="light"] .glass-surface { background:radial-gradient(86px 40px at 8px 0,#fff1,transparent 86%),linear-gradient(150deg,#ffffff0a,transparent 54%),var(--surface);box-shadow:inset 1px 0 #fff8,inset 0 -1px #30486219; }
+  .vertical-host .glass-surface::before { content:"";pointer-events:none;position:absolute;top:0;left:12px;right:4px;height:1px;background:linear-gradient(90deg,transparent,#eef7ff4d 27%,#eef7ff18 68%,transparent); }
+}
+.vertical-host .nio-signature { display:block;flex:none;width:20px;height:20px;padding:0;color:inherit;text-shadow:none; }
+.vertical-host .nio-signature .nio-keyline { stroke:#23292e; }
+.vertical-host[data-theme="light"] .nio-signature .nio-keyline { stroke:none; }
+.vertical-host .edge-composer .result-control { color:var(--ink);background:var(--control);border-color:var(--line);border-radius:9px; }
+.vertical-host .edge-composer .result-control:hover:not(:disabled) { border-color:var(--accent); }
+.vertical-host .edge-composer .copy-status:not(:empty) { color:var(--ink);width:fit-content;overflow-wrap:anywhere; }
+.vertical-host:not([data-theme="light"]) .edge-composer .copy-status:not(:empty) { background:rgba(12,15,18,.39);padding:1px 5px;border-radius:4px; }
+@media (forced-colors: active) {
+  .vertical-host .nio-signature .nio-keyline { stroke:none; }
+  .vertical-host .edge-composer .result-control { color:CanvasText;background:Canvas;border-color:CanvasText; }
+  .vertical-host:not([data-theme="light"]) .edge-composer .copy-status:not(:empty) { color:CanvasText;background:Canvas; }
+}

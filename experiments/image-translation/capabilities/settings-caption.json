@@ -1,0 +1,11 @@
+{
+  "identifier": "settings-caption",
+  "description": "Use custom window controls from the local Settings window only",
+  "local": true,
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "settings-chrome:allow-window-action"
+  ]
+}

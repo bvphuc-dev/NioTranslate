@@ -1,0 +1,110 @@
+/* Palette for the Settings document only. Load after the application's base styles. */
+#app .settings-page[data-theme] {
+  color-scheme: light;
+  --prefs-page: #edf2f7;
+  --prefs-card: #fcfdff;
+  --prefs-control: #ffffff;
+  --prefs-ink: #17283a;
+  --prefs-muted: #405571;
+  --prefs-line: #7489a3;
+  --prefs-focus: #1557a3;
+  --prefs-note-bg: #e6eef9;
+  --prefs-note-text: #294a72;
+  --prefs-action: #1659a4;
+  --prefs-action-text: #ffffff;
+  --prefs-error: #9a2a39;
+  --prefs-shadow: #152a411f;
+  color: var(--prefs-ink);
+  background: var(--prefs-page);
+}
+
+#app .settings-page[data-theme="dark"] {
+  color-scheme: dark;
+  --prefs-page: #121a25;
+  --prefs-card: #1c2836;
+  --prefs-control: #111b27;
+  --prefs-ink: #f2f5fa;
+  --prefs-muted: #bac9da;
+  --prefs-line: #70839b;
+  --prefs-focus: #8dc7ff;
+  --prefs-note-bg: #25384e;
+  --prefs-note-text: #d7e6f7;
+  --prefs-action: #acd3ff;
+  --prefs-action-text: #122744;
+  --prefs-error: #ffb4bb;
+  --prefs-shadow: #00000053;
+}
+
+#app .settings-page[data-theme] .settings-card {
+  color: var(--prefs-ink);
+  background: var(--prefs-card);
+  border-color: var(--prefs-line);
+  box-shadow: 0 18px 46px var(--prefs-shadow);
+}
+
+#app .settings-page[data-theme] :is(p, label, .status) {
+  color: var(--prefs-muted);
+}
+
+#app .settings-page[data-theme] :is(input:not([type="checkbox"]), select, textarea, option, .button) {
+  color: var(--prefs-ink);
+  background: var(--prefs-control);
+  border-color: var(--prefs-line);
+}
+
+#app .settings-page[data-theme] :is(input, textarea)::placeholder {
+  color: var(--prefs-muted);
+  opacity: 1;
+}
+
+#app .settings-page[data-theme] input[type="checkbox"] {
+  accent-color: var(--prefs-action);
+}
+
+#app .settings-page[data-theme] .note {
+  color: var(--prefs-note-text);
+  background: var(--prefs-note-bg);
+}
+
+#app .settings-page[data-theme] .primary {
+  color: var(--prefs-action-text);
+  background: var(--prefs-action);
+}
+
+#app .settings-page[data-theme] :is(button, input, textarea, select, a):focus-visible {
+  outline: 2px solid var(--prefs-focus);
+  outline-offset: 2px;
+}
+
+#app .settings-page[data-theme] .status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#app .settings-page[data-theme] .status[data-phase="error"] {
+  color: var(--prefs-error);
+}
+
+/* Use Windows High Contrast system colors rather than forcing the chosen theme. */
+@media (forced-colors: active) {
+  #app .settings-page[data-theme] {
+    color-scheme: light dark;
+    --prefs-page: Canvas;
+    --prefs-card: Canvas;
+    --prefs-control: Field;
+    --prefs-ink: CanvasText;
+    --prefs-muted: CanvasText;
+    --prefs-line: ButtonText;
+    --prefs-focus: Highlight;
+    --prefs-note-bg: Canvas;
+    --prefs-note-text: CanvasText;
+    --prefs-action: ButtonFace;
+    --prefs-action-text: ButtonText;
+    --prefs-error: CanvasText;
+    --prefs-shadow: transparent;
+  }
+
+  #app .settings-page[data-theme] .primary {
+    border: 1px solid ButtonText;
+  }
+}

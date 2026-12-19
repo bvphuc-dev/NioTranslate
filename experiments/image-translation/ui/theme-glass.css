@@ -1,0 +1,59 @@
+/* Shared material for the native overlay and the Settings content. */
+:is(.vertical-host,.settings-page) {
+ color-scheme:dark; --ng-ink:#f8f9fb; --ng-muted:#c3cfde; --ng-focus:#a4dcff;
+ --ng-edge:#ddecff38; --ng-local:rgb(11 15 19 / .62); --ng-tag:rgb(11 15 19 / .39);
+ --ng-compose:rgb(17 22 29 / .50); --ng-settings:rgb(34 44 58 / .80);
+ --ng-fallback:#111923; --ng-popup:#17222f; --ng-accent:#b5def6; --ng-accent-ink:#132337;
+ --ng-glint:radial-gradient(68px 38px at 6px 0,#def1ff0a,transparent 85%),linear-gradient(150deg,#ffffff05,transparent 43%);
+ --ng-rim:inset 1px 0 #e7f3ff19,inset 0 -1px #0002; --ng-halo:rgb(9 15 22 / .92); --ng-button:rgb(14 21 28 / .14);
+}
+:is(.vertical-host,.settings-page)[data-theme="light"] {
+ color-scheme:light; --ng-ink:#14202b; --ng-muted:#344b61; --ng-focus:#1b5787;
+ --ng-edge:#35506b33; --ng-local:rgb(247 249 251 / .56); --ng-tag:transparent;
+ --ng-compose:rgb(240 246 252 / .62); --ng-settings:rgb(251 253 255 / .80);
+ --ng-fallback:#edf3f8; --ng-popup:#f7faff; --ng-accent:#18517f; --ng-accent-ink:#fff;
+ --ng-glint:radial-gradient(86px 40px at 8px 0,#fff1,transparent 86%),linear-gradient(150deg,#ffffff0a,transparent 54%);
+ --ng-rim:inset 1px 0 #fff8,inset 0 -1px #30486219; --ng-halo:rgb(255 255 255 / .92); --ng-button:rgb(255 255 255 / .14);
+}
+.vertical-host[data-theme] { color:var(--ng-ink); --ink:var(--ng-ink); --control:var(--ng-local); --line:var(--ng-edge); --accent:var(--ng-focus); }
+.rail-icon-halo { display:none; }
+@media (forced-colors:none) {
+ .vertical-host[data-theme] .edge-rail { background:transparent; border-color:transparent; box-shadow:none; transition-property:clip-path; }
+ .vertical-host[data-theme][data-view="rail"] .edge-rail { transition-property:clip-path; }
+ .vertical-host[data-theme] .edge-rail::before { display:none; }
+ .vertical-host[data-theme] .edge-rail .surface-action { background:var(--ng-button); border:1px solid var(--ng-edge); box-shadow:inset 0 1px #ffffff24; }
+ .vertical-host[data-theme] .edge-rail .surface-action:hover { background:var(--ng-button); border-color:var(--ng-focus); }
+ .vertical-host[data-theme] .edge-rail .surface-action > svg,.vertical-host[data-theme] .edge-rail .nio-signature { box-sizing:content-box; border-radius:6px; padding:2px; background:var(--ng-local); }
+ .vertical-host[data-theme] .edge-rail .nio-signature { padding:1px; }
+ .vertical-host[data-theme] .edge-rail :is(.rail-icon-halo,.nio-keyline) { display:inline; stroke:var(--ng-halo); }
+ .vertical-host[data-theme] .edge-composer { color:var(--ng-ink); border-color:var(--ng-edge); border-right:0; background:var(--ng-glint),var(--ng-compose); box-shadow:var(--ng-rim); }
+ .vertical-host:not([data-theme="light"]) .edge-composer :is(label,.result-label,.translation-status:not(:empty),.composer-heading h1 span,.editor-hint,.copy-status:not(:empty)) { background:var(--ng-tag); }
+ .settings-page[data-theme] { color:var(--ng-ink); background:var(--ng-fallback); background-image:radial-gradient(74% 68% at 0 0,#8cbff31a,transparent 80%); }
+ .settings-page[data-theme] .settings-card { color:var(--ng-ink); background:var(--ng-glint),var(--ng-settings); border-color:var(--ng-edge); box-shadow:var(--ng-rim); backdrop-filter:none; }
+ .settings-page[data-theme] :is(p,label,.status,.muted,.note) { color:var(--ng-muted); }
+ .settings-page[data-theme] :is(input,select,.button,.note) { color:var(--ng-ink); background:var(--ng-local); border-color:var(--ng-edge); }
+ .settings-page[data-theme] select option { color:var(--ng-ink); background:var(--ng-popup); }
+ .settings-page[data-theme] input[type="checkbox"] { accent-color:var(--ng-focus); }
+ .settings-page[data-theme] .primary { color:var(--ng-accent-ink); background:var(--ng-accent); }
+ .settings-page[data-theme] :is(button,input,select):focus-visible { outline:2px solid var(--ng-focus); outline-offset:2px; }
+}
+@media(forced-colors:active) {
+ .vertical-host[data-theme] .edge-rail { color:ButtonText; background:transparent; border-color:transparent; box-shadow:none; }
+ .vertical-host[data-theme] .edge-rail .surface-action { color:ButtonText; background:ButtonFace; border:1px solid ButtonText; }
+ .vertical-host[data-theme] .edge-rail .nio-signature { color:ButtonText; background:ButtonFace; border:1px solid ButtonText; border-radius:5px; }
+ .settings-page[data-theme],.settings-page[data-theme] .settings-card,.settings-page[data-theme] :is(input,select,button,select option) { color:CanvasText; background:Canvas; border-color:CanvasText; box-shadow:none; }
+ .settings-page[data-theme] :is(p,label,.status,.muted,.note) { color:CanvasText; }
+}
+.nio-shot { height:100%; overflow:hidden; background:#131d2b; color:#f8f9fb; }
+.nio-shot .shot-stage { box-sizing:border-box; height:100%; padding:24px; background:#131d2b; }
+.nio-shot .shot-stage h1 { margin:0 0 6px; font-size:23px; }
+.nio-shot .shot-stage > p { margin:0 0 16px; font-size:13px; color:#d4e1f2; }
+.nio-shot .shot-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.nio-shot .shot-pane { height:190px; position:relative; overflow:hidden; border-radius:12px; }
+.nio-shot .shot-pane.dark { background:repeating-linear-gradient(0deg,#25374e 0,#25374e 20px,#324962 21px,#25374e 22px);color:#f1f5fa; }
+.nio-shot .shot-pane.light { background:repeating-linear-gradient(0deg,#eef4fc 0,#eef4fc 20px,#c7d4e4 21px,#eef4fc 22px);color:#15273a; }
+.nio-shot .shot-pane > span { position:absolute; left:12px; top:12px; background:inherit; font-size:13px; }
+.nio-shot .shot-pane .vertical-host { position:absolute; right:0; top:16px; width:55px; height:158px; }
+.nio-shot .glass-surface { transition:none!important;pointer-events:none!important; }
+.nio-shot.shot-composer #app { position:absolute; inset:0; }
+.nio-shot.shot-settings #app { position:absolute; inset:0; }

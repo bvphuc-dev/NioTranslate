@@ -7,3 +7,12 @@
 *.exe
 *.msi
 *.log
+
+# Local builds, provider settings, and deployment state
+**/target/
+*.exe
+*.pdb
+.vercel/
+.env
+.env.*
+**/settings.json

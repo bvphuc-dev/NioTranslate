@@ -1,12 +1,20 @@
 # NioTranslate
 
-NioTranslate is a Windows translation panel that sits at the right edge of the screen. Press `Alt+Shift+D`, paste a passage, and choose the language to translate it into. The result appears below the input, in the same panel.
+NioTranslate is a small Windows utility for translating text without leaving what you're reading. Its native Rust panel opens at the right edge of the screen, and its cat icon lives in the Windows notification area.
 
-## Overview
+## Quick start
 
-The panel stays above other windows. `Alt+K` expands or collapses it; `Alt+Shift+D` opens it with the text field focused. Both shortcuts can be changed in Settings.
+This repository contains **source code only**, not an installer or an EXE. Build the [native Windows x64 app](#build-the-native-windows-app) below and run the resulting `niotranslate-native.exe`.
 
-Before translating, open Settings and enter the base URL, model name, and API key for a provider that supports the OpenAI Chat Completions format. Submitting a passage sends it to that provider. The app does not run a translation model locally.
+1. Look for the **cat icon** near the Windows clock. If Windows hides it, click the **^** to show hidden icons.
+2. Move the pointer to the middle of the screen's right edge and click **文/A**, or press **Alt+Shift+D** with the default shortcut. Use the tray menu's **Cài đặt** (Settings) item to configure a provider before translating.
+3. To quit completely, right-click the cat icon and choose **Thoát app**, or choose **Thoát ứng dụng** in Settings. The **×** on the panel only closes or hides that window.
+
+## Translation provider and API key
+
+NioTranslate doesn't supply an API key or run a translation model locally. In **Cài đặt**, enter the Base URL, model ID and your own API key for a provider that supports OpenAI-compatible Chat Completions, then save.
+
+For **Fosta**, use Base URL `https://codex.fosta.app/v1` and model `gpt-6.2-sol`. If you leave the model blank when using that Base URL, the app selects Sol. Enter your Fosta key in the app, not in an issue, commit or chat message. The app protects the saved key using Windows DPAPI. When you request a translation, the app sends the text to the provider you configured.
 
 ## Project site
 
@@ -16,30 +24,25 @@ Before translating, open Settings and enter the base URL, model name, and API ke
 
 *Figure 1. Landing page preview. The web demo uses sample translations and makes no API calls; it is not a test of the Windows application.*
 
-## Implementation
+The landing page is plain HTML, CSS and JavaScript in [`website/`](website/). To preview it locally, serve that directory over HTTP (for example, run `python -m http.server 8000 --bind 127.0.0.1 --directory website` from the repository root and visit `http://127.0.0.1:8000/`).
 
-| Component | Responsibility |
-| --- | --- |
-| [Window and shortcut handling](src/windows.rs) | Positions the overlay, opens Settings, and registers the global shortcuts. |
-| [Translation client](src/translator.rs) | Sends the passage and target language to the configured endpoint and reads the response. |
-| [Settings store](src/settings.rs) | Saves local preferences and protects the saved API key with Windows DPAPI. |
-| [Interface](ui/) | Renders the panel and Settings in a Tauri 2 webview. The HTML, CSS, and JavaScript are bundled directly; there is no frontend build step. |
+## Build the native Windows app
 
-## Reproduce the build
-
-On Windows, install the Rust MSVC toolchain, Microsoft C++ Build Tools with the Windows SDK, and the Microsoft Edge WebView2 Runtime. From the repository root:
+On Windows x64, install the Rust MSVC toolchain and Microsoft C++ Build Tools with the Windows SDK. Run these commands from the repository root in a PowerShell session with those build tools available:
 
 ```powershell
-cargo build --locked
-cargo test --locked
+cargo build --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc --release --locked
+cargo test --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc --locked
 ```
 
-The default debug build writes `target/debug/aidonotch-rust.exe`. The executable retains the original Cargo package name; the window title is **NioTranslate**. No API key is needed to build or run the tests.
+By default, the release binary is written to `native/target/x86_64-pc-windows-msvc/release/niotranslate-native.exe`. You don't need an API key to build or run the tests. The native application does not use WebView2.
 
-## Validation
+| Component | Source |
+| --- | --- |
+| Native panel and composer | [`native/src/rail.rs`](native/src/rail.rs), [`native/src/composer.rs`](native/src/composer.rs) |
+| Windows notification area and global shortcuts | [`native/src/tray.rs`](native/src/tray.rs), [`native/src/hotkeys.rs`](native/src/hotkeys.rs) |
+| Settings and translation client | [`native/src/settings.rs`](native/src/settings.rs), [`native/src/translator.rs`](native/src/translator.rs) |
 
-The Windows debug build and both Rust unit tests passed with the locked dependencies already cached (`cargo build --locked --offline -j 2` and `cargo test --locked --offline -j 2`). The tests cover equivalent shortcut spellings, blank bindings, and malformed keys. No live translation service was contacted.
+## Scope
 
-## Limitations
-
-This snapshot is distributed as source, not as an installer. It does not establish translation quality or latency for any provider. The edge-hover interaction under development is not part of this snapshot.
+The native app translates **text**. Image translation and OCR work are separate experiments and are not part of this native build. The older Tauri source in [`src/`](src/) and [`ui/`](ui/) is retained for reference; build [`native/`](native/) for the current Windows app.

@@ -1,0 +1,43 @@
+/* Optional motion layer. Load after app/material styles. No native geometry changes. */
+.vertical-host { --motion-out: cubic-bezier(.2,.76,.25,1); }
+.vertical-host .edge-rail {
+  transform: none;
+  clip-path: inset(0 0 100% 0 round 16px 0 0 16px);
+  transition: clip-path 118ms var(--motion-out), opacity 100ms linear;
+}
+.vertical-host[data-view="rail"] .edge-rail {
+  transform: none;
+  clip-path: inset(0 0 0 0 round 16px 0 0 16px);
+  transition: clip-path 164ms var(--motion-out), opacity 120ms var(--motion-out);
+}
+.vertical-host .edge-composer {
+  transform: translate3d(8px,0,0);
+  transition: transform 117ms var(--motion-out), opacity 95ms linear;
+}
+.vertical-host[data-view="composer"] .edge-composer {
+  transform: none;
+  transition: transform 158ms var(--motion-out), opacity 132ms var(--motion-out);
+}
+.vertical-host[data-view="rail"] .edge-composer,
+.vertical-host[data-view="composer"] .edge-rail { visibility:hidden; transition:none; }
+.vertical-host[data-motion-ready="false"][data-view] .glass-surface,
+.vertical-host[data-view="hidden"] .glass-surface { pointer-events:none; }
+.vertical-host[data-settled="true"] .glass-surface { transition:none !important; }
+@keyframes nio-glass-appear {
+  from { opacity:0; transform:translate3d(0,4px,0); }
+  to { opacity:1; transform:none; }
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .settings-page .settings-card { animation:nio-glass-appear 150ms cubic-bezier(.2,.76,.25,1) both; }
+  .edge-composer :is(.result-panel,.source-context):not([hidden]) {
+    animation:nio-glass-appear 122ms cubic-bezier(.2,.76,.25,1) both;
+  }
+  .settings-page :is(button,select,input,.status) {
+    transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .vertical-host :is(.edge-rail,.edge-composer),
+  .settings-page :is(.settings-card,button,select,input,.status),
+  .edge-composer :is(.result-panel,.source-context) { animation:none !important; transition:none !important; }
+}

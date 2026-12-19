@@ -1,0 +1,69 @@
+/* NioTranslate translation feedback; load after theme-glass.css. */
+.vertical-host[data-theme] {
+  --nio-feedback-fill: rgb(14 19 27 / .77);
+  --nio-feedback-wait: #a9cee9;
+  --nio-feedback-good: #a5d7c5;
+  --nio-feedback-bad: #ffc2b7;
+}
+.vertical-host[data-theme="light"] {
+  --nio-feedback-fill: rgb(247 250 253 / .88);
+  --nio-feedback-wait: #386887;
+  --nio-feedback-good: #326e59;
+  --nio-feedback-bad: #94473b;
+}
+/* Keep the mounted live region accessible even empty. Leave an unpainted status slot. */
+.vertical-host .edge-composer #translation-status {
+  --nio-status-fill: transparent;
+  --nio-status-rim: transparent;
+  display: block;
+  box-sizing: border-box;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: calc(1.45em + 8px);
+  margin-block: 4px 0;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-inline-start: 2px solid var(--nio-status-rim);
+  border-radius: 7px;
+  color: var(--ng-ink,var(--ink,#f8f9fb));
+  background: var(--nio-status-fill);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.vertical-host .edge-composer #translation-status:not(:empty):is([data-phase="pending"],[data-phase="success"],[data-phase="error"]) {
+  --nio-status-fill: var(--nio-feedback-fill);
+}
+.vertical-host .edge-composer #translation-status[data-phase="pending"]:not(:empty) { --nio-status-rim: var(--nio-feedback-wait); }
+.vertical-host .edge-composer #translation-status[data-phase="success"]:not(:empty) { --nio-status-rim: var(--nio-feedback-good); }
+.vertical-host .edge-composer #translation-status[data-phase="error"]:not(:empty) { --nio-status-rim: var(--nio-feedback-bad); }
+
+@keyframes nio-feedback-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .vertical-host .edge-composer #translation-status {
+    transition: background-color 108ms ease-out, border-inline-start-color 108ms ease-out;
+  }
+  .vertical-host .edge-composer :is(.result-panel,.source-context):not([hidden]) {
+    animation: nio-feedback-in 115ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vertical-host .edge-composer :is(#translation-status,.result-panel,.source-context) {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .vertical-host .edge-composer #translation-status:not(:empty) {
+    background: Canvas;
+    color: CanvasText;
+    border-inline-start-color: CanvasText;
+  }
+  .vertical-host .edge-composer :is(#translation-status,.result-panel,.source-context) {
+    transition: none !important;
+    animation: none !important;
+  }
+}

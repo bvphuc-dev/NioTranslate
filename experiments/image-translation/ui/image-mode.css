@@ -1,0 +1,8 @@
+.image-mode-switch{display:flex;gap:6px;margin:0 15px 8px;flex:none}
+.image-mode-switch .result-control[aria-pressed="true"]{border-color:var(--ng-focus);font-weight:650}
+.edge-composer :is(.image-mode,.translation-form)[hidden],.image-mode [hidden]{display:none!important}
+.image-mode{gap:7px}
+.image-mode .editor-hint,.image-mode-status{margin:2px 0;line-height:1.4;overflow-wrap:anywhere}
+.image-mode-actions{display:flex;flex-wrap:wrap;gap:5px}
+.image-mode-preview canvas{display:block;max-width:100%;height:auto;margin:0 auto;border:1px solid var(--ng-edge);border-radius:8px}
+.image-mode-overflow{font-size:13px;line-height:1.45;overflow-wrap:anywhere}

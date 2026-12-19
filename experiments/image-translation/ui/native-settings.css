@@ -1,0 +1,71 @@
+/* Native Settings: unpainted gutters, a short rim, and local readable fields. */
+.settings-caption { display:flex; align-items:center; gap:7px; margin:-4px 0 10px; }
+.settings-title-drag { flex:1; min-width:0; padding:7px 3px; cursor:default; user-select:none; }
+.settings-caption .settings-title-drag h1 { font-size:20px; margin:0; }
+.settings-caption-button { width:34px; height:34px; display:grid; place-items:center; border:1px solid var(--ng-edge); border-radius:8px; color:var(--ng-ink); background:var(--ng-local); font-size:18px; line-height:1; }
+.settings-caption-button:hover { border-color:var(--ng-focus); }
+.settings-caption-button:focus-visible { outline:2px solid var(--ng-focus); outline-offset:1px; }
+.settings-caption-status:empty,.settings-page:not([data-native-glass="true"]) .settings-caption-button { display:none; }
+.settings-page:not([data-native-glass="true"]) .settings-title-drag { cursor:auto; }
+.settings-save-state { min-height:20px; }
+.vertical-host .edge-rail .nio-signature { pointer-events:none; }
+@media (forced-colors:none) {
+ .vertical-host[data-theme] .edge-rail svg path:not(.rail-icon-halo):not(.nio-keyline) { stroke-opacity:.96; }
+ /* Give the card its own material in both transparent and opaque-window paths. */
+ .settings-page[data-theme] {
+  --sf-field:rgb(11 15 19 / .76); --sf-label:rgb(11 15 19 / .72); --sf-copy:rgb(11 15 19 / .80);
+  --sf-placeholder:#d7e1ed; --sf-rim:#c7e7fc65; --sf-reflect:#eefaffd9;
+  --sf-pane:linear-gradient(149deg,rgb(36 54 73 / .83),rgb(15 24 37 / .70) 53%,rgb(21 34 49 / .80));
+  --sf-sheen:radial-gradient(ellipse at 0 0,rgb(153 212 255 / .25),transparent 48%),
+             radial-gradient(ellipse at 99% 100%,rgb(116 164 230 / .19),transparent 55%);
+  --sf-depth:inset 0 1px 0 #effaff50,inset 1px 0 0 #d9f3ff26,inset 0 -1px 0 #081221a0,0 12px 35px #040a163d;
+ }
+ .settings-page[data-theme="light"] {
+  --sf-field:rgb(247 249 251 / .83); --sf-label:rgb(247 249 251 / .74); --sf-copy:rgb(247 249 251 / .84);
+  --sf-placeholder:#263d55; --sf-rim:#5b7d985e; --sf-reflect:#fff;
+  --sf-pane:linear-gradient(149deg,rgb(249 253 255 / .91),rgb(222 239 251 / .70) 51%,rgb(244 251 255 / .88));
+  --sf-sheen:radial-gradient(ellipse at 0 0,rgb(255 255 255 / .84),transparent 48%),
+             radial-gradient(ellipse at 99% 100%,rgb(107 170 219 / .27),transparent 55%);
+  --sf-depth:inset 0 1px 0 #fff,inset 1px 0 0 #fffd,inset 0 -1px 0 #5b82983d,0 12px 35px #27466024;
+ }
+ .settings-page[data-theme]:not([data-native-glass="true"]) {
+  background:radial-gradient(82% 77% at -12% -16%,#487eaa75,transparent 80%),
+             radial-gradient(65% 69% at 110% 118%,#5b7ca05c,transparent 88%),var(--ng-fallback);
+ }
+ .settings-page[data-theme][data-native-glass="true"] {
+  padding:24px 24px 30px; background:transparent;
+ }
+ .settings-page[data-theme] .settings-card {
+  position:relative; isolation:isolate; border:1px solid var(--sf-rim);
+  background:var(--sf-sheen),var(--sf-pane); box-shadow:var(--sf-depth);
+ }
+ .settings-page[data-theme] .settings-card::before,
+ .settings-page[data-theme] .settings-card::after { content:""; position:absolute; pointer-events:none; }
+ .settings-page[data-theme] .settings-card::before {
+  top:0; left:28px; width:min(310px,65%); height:1px;
+  background:linear-gradient(90deg,transparent,var(--sf-reflect) 24%,transparent);
+ }
+ .settings-page[data-theme] .settings-card::after {
+  left:0; top:24px; width:1px; height:min(140px,24%);
+  background:linear-gradient(180deg,var(--sf-reflect),transparent);
+ }
+ .settings-page[data-native-glass="true"] .settings-card :is(h1,label) {
+  width:fit-content; max-width:100%; padding:2px 6px; border-radius:5px;
+  background:var(--sf-label); color:var(--ng-ink);
+ }
+ .settings-page[data-native-glass="true"] .settings-card label { margin-left:2px; margin-bottom:4px; }
+ .settings-page[data-native-glass="true"] .settings-card :is(p,.note,.status:not(:empty),.settings-caption-status:not(:empty)) {
+  width:fit-content; max-width:min(100%,65ch); padding:4px 7px; border-radius:6px;
+  background:var(--sf-copy); color:var(--ng-muted);
+ }
+ .settings-page[data-native-glass="true"] .settings-card :is(input:not([type="checkbox"]),select,.button) {
+  background:var(--sf-field); color:var(--ng-ink); border-color:var(--sf-rim);
+ }
+ .settings-page[data-native-glass="true"] .settings-card input::placeholder { color:var(--sf-placeholder); opacity:1; }
+ .settings-page[data-native-glass="true"] .settings-card select option { background:var(--ng-popup); }
+ .settings-page[data-native-glass="true"] .settings-caption-button { background:var(--sf-field); }
+}
+@media(forced-colors:active) {
+ .settings-page .settings-caption-button { color:ButtonText; background:ButtonFace; border-color:ButtonText; }
+ .settings-page .settings-caption-button:focus-visible { outline-color:Highlight; }
+}
