@@ -2,6 +2,8 @@
 
 Đây là bản dịch Windows x64 dùng Rust và Win32, tách khỏi bản Tauri của repo. Bản native không cần WebView2. File portable là một EXE có sẵn icon Mặt mèo; không đổi mã, thư mục build hoặc cài đặt của bản Tauri.
 
+> **Bản hiện tại:** Xem [hướng dẫn build GNU và OCR](BUILD.md) cho bản Windows x64 đi kèm bộ cài. Phần MSVC bên dưới giữ lại cho cấu hình phát triển portable nhập nhà cung cấp thủ công.
+
 ## Build bản portable
 
 1. Cài **Visual Studio Build Tools** với workload **Desktop development with C++**, bộ công cụ **MSVC x64/x86** và **Windows SDK**. Mở **Developer PowerShell for Visual Studio**, cấu hình x64. Kiểm tra `Get-Command rc.exe, link.exe, dumpbin.exe`. `rc.exe` phải là Windows Resource Compiler: Cargo dùng nó để nhúng icon.
