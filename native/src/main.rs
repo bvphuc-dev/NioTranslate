@@ -1,18 +1,32 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg(windows)]
 
+mod capture_select;
 mod composer;
+mod glass_windows;
 mod hotkeys;
 mod rail;
+mod screen_flow;
+mod screen_image_viewer;
+mod screen_ocr;
+#[cfg(not(feature = "public-prototype"))]
+mod settings;
+#[cfg(feature = "public-prototype")]
+#[path = "settings_public.rs"]
 mod settings;
 mod settings_ui;
+#[cfg(not(feature = "public-prototype"))]
 mod translator;
+#[cfg(feature = "public-prototype")]
+#[path = "translator_public.rs"]
+mod translator;
+#[cfg(feature = "public-prototype")]
+mod startup;
 mod tray;
 
-use settings::{AppSettings, SettingsStore};
+use settings::AppSettings;
 use std::{
     cell::{Cell, RefCell},
-    path::PathBuf,
     ptr::{null, null_mut},
     sync::{mpsc, OnceLock},
 };
@@ -26,21 +40,38 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
+#[cfg(not(feature = "public-prototype"))]
+use {settings::SettingsStore, std::path::PathBuf};
 
 const TICK: usize = 7;
+#[cfg(not(feature = "public-prototype"))]
 const CONTROLLER_CLASS: &str = "NioTranslateNativePreviewController";
+#[cfg(feature = "public-prototype")]
+const CONTROLLER_CLASS: &str = "NioTranslatePublicPrototypeController";
+#[cfg(feature = "public-prototype")]
+const SHOW_PUBLIC_SETTINGS: u32 = WM_APP + 50;
+#[cfg(not(feature = "public-prototype"))]
 const INSTANCE_MUTEX: &str = "Local\\NioTranslate.Native.SingleInstance";
-const PREVIEW_WINDOWS: [&str; 3] = [
-    "NioTranslateRustNativeRail",
+#[cfg(feature = "public-prototype")]
+const INSTANCE_MUTEX: &str = "Local\\NioTranslate.Public.Prototype.SingleInstance";
+const CAPTURE_PAUSED_WINDOWS: [&str; 2] = [
     "NioTranslate.NativeComposer.v1",
     "NioTranslate.Native.Settings",
+];
+const PREVIEW_WINDOWS: [&str; 3] = [
+    "NioTranslateRustNativeRail",
+    CAPTURE_PAUSED_WINDOWS[0],
+    CAPTURE_PAUSED_WINDOWS[1],
 ];
 
 type Reply = Result<String, String>;
 static PIPE: OnceLock<mpsc::Sender<Reply>> = OnceLock::new();
 thread_local! {
     static CONTROLLER: Cell<HWND> = const { Cell::new(null_mut()) };
+    #[cfg(not(feature = "public-prototype"))]
     static STORE: RefCell<Option<SettingsStore>> = const { RefCell::new(None) };
+    #[cfg(feature = "public-prototype")]
+    static PUBLIC_PREFERENCES: RefCell<Option<settings::PublicPreferences>> = const {RefCell::new(None)};
     static INCOMING: RefCell<Option<mpsc::Receiver<Reply>>> = const { RefCell::new(None) };
     static PENDING: Cell<bool> = const { Cell::new(false) };
     static STOPPING: Cell<bool> = const { Cell::new(false) };
@@ -90,21 +121,42 @@ impl Drop for InstanceGuard {
     }
 }
 
-fn show_existing_instance() {
+#[cfg(feature = "public-prototype")]
+fn public_startup_message(args: impl IntoIterator<Item = std::ffi::OsString>) -> u32 {
+    if args.into_iter().any(|arg| arg == "--show-settings") {
+        SHOW_PUBLIC_SETTINGS
+    } else {
+        tray::ACTIVATE_EXISTING
+    }
+}
+
+fn show_existing_instance(wake: u32) {
     let class = wide(CONTROLLER_CLASS);
     unsafe {
         let existing = FindWindowW(class.as_ptr(), null());
         if !existing.is_null() {
-            // Ask the existing session to show its rail, never toggle or close it.
-            PostMessageW(existing, tray::ACTIVATE_EXISTING, 0, 0);
+            // Use only this build's controller class. Neither wake can close or toggle it.
+            PostMessageW(existing, wake, 0, 0);
         }
     }
 }
 
+#[cfg(not(feature = "public-prototype"))]
 fn profile(base: PathBuf) -> PathBuf {
     base.join("NioTranslateNativePreview").join("settings.json")
 }
 
+#[cfg(feature = "public-prototype")]
+pub fn settings_current() -> AppSettings {
+    PUBLIC_PREFERENCES.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|p| p.settings().clone())
+            .unwrap_or_default()
+    })
+}
+
+#[cfg(not(feature = "public-prototype"))]
 pub fn settings_current() -> AppSettings {
     STORE.with(|s| {
         s.borrow()
@@ -114,6 +166,63 @@ pub fn settings_current() -> AppSettings {
     })
 }
 
+#[cfg(feature = "public-prototype")]
+pub(crate) fn public_preferences_error() -> Option<String> {
+    PUBLIC_PREFERENCES.with(|cell| {
+        let p = cell.borrow();
+        match p.as_ref() {
+            Some(store) => store.error().map(str::to_owned),
+            None => Some("Không tìm thấy thư mục cài đặt. Thay đổi chưa thể lưu.".into()),
+        }
+    })
+}
+
+#[cfg(feature = "public-prototype")]
+fn persist_public_settings(next: AppSettings) -> Result<(), String> {
+    PUBLIC_PREFERENCES.with(|slot| {
+        slot.borrow_mut()
+            .as_mut()
+            .ok_or_else(|| "Không tìm thấy hồ sơ cài đặt public.".to_owned())?
+            .save(next)
+    })
+}
+
+#[cfg(feature = "public-prototype")]
+pub(crate) fn save_recorded_hotkey(
+    field: hotkeys::ShortcutField,
+    chord: &str,
+) -> Result<(), String> {
+    let mut next = settings_current();
+    field.set(&mut next, chord.to_owned());
+    let hwnd = CONTROLLER.with(Cell::get);
+    hotkeys::save_recorded(hwnd, field, &next, || persist_public_settings(next.clone()))
+}
+
+#[cfg(feature = "public-prototype")]
+pub fn save_settings(next: AppSettings) -> Result<(), String> {
+    let prev = settings_current();
+    let hwnd = CONTROLLER.with(Cell::get);
+    if hwnd.is_null() {
+        return Err("Không tìm thấy cửa sổ quản lý phím tắt.".into());
+    }
+    if prev.hotkey_expand != next.hotkey_expand
+        || prev.hotkey_translate != next.hotkey_translate
+        || prev.hotkey_ocr != next.hotkey_ocr
+    {
+        return Err("Bấm trực tiếp ô phím tắt để đổi tổ hợp.".into());
+    }
+    if prev.ocr_enabled != next.ocr_enabled {
+        hotkeys::apply_ocr_toggle(hwnd, &next, || persist_public_settings(next.clone()))?;
+        if !next.ocr_enabled {
+            screen_flow::disable_from_settings();
+        }
+    } else {
+        persist_public_settings(next)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "public-prototype"))]
 pub fn save_settings(mut next: AppSettings) -> Result<(), String> {
     let prev = settings_current();
     let hwnd = CONTROLLER.with(Cell::get);
@@ -122,11 +231,22 @@ pub fn save_settings(mut next: AppSettings) -> Result<(), String> {
     }
     // This candidate does not register itself for login.
     next.auto_launch = false;
-    let bindings_changed =
-        prev.hotkey_expand != next.hotkey_expand || prev.hotkey_translate != next.hotkey_translate;
+    let bindings_changed = prev.hotkey_expand != next.hotkey_expand
+        || prev.hotkey_translate != next.hotkey_translate
+        || screen_hotkey(&prev) != screen_hotkey(&next);
     if bindings_changed {
-        if let Err(e) = hotkeys::register(hwnd, &next.hotkey_expand, &next.hotkey_translate) {
-            let _ = hotkeys::register(hwnd, &prev.hotkey_expand, &prev.hotkey_translate);
+        if let Err(e) = hotkeys::register(
+            hwnd,
+            &next.hotkey_expand,
+            &next.hotkey_translate,
+            screen_hotkey(&next),
+        ) {
+            let _ = hotkeys::register(
+                hwnd,
+                &prev.hotkey_expand,
+                &prev.hotkey_translate,
+                screen_hotkey(&prev),
+            );
             return Err(e);
         }
     }
@@ -136,20 +256,42 @@ pub fn save_settings(mut next: AppSettings) -> Result<(), String> {
             .ok_or("Không tìm thấy hồ sơ cài đặt thử.".to_owned())?
             .save(next)
     });
+    if persisted.is_ok() && prev.ocr_enabled && !settings_current().ocr_enabled {
+        screen_flow::stop();
+    }
     if persisted.is_err() && bindings_changed {
-        let _ = hotkeys::register(hwnd, &prev.hotkey_expand, &prev.hotkey_translate);
+        let _ = hotkeys::register(
+            hwnd,
+            &prev.hotkey_expand,
+            &prev.hotkey_translate,
+            screen_hotkey(&prev),
+        );
     }
     persisted
 }
 
-pub fn show_composer() {
+fn screen_hotkey(settings: &AppSettings) -> &str {
+    if settings.ocr_enabled {
+        &settings.hotkey_ocr
+    } else {
+        ""
+    }
+}
+
+pub fn show_screen_capture() {
     if !STOPPING.with(Cell::get) {
+        screen_flow::open();
+    }
+}
+
+pub fn show_composer() {
+    if !STOPPING.with(Cell::get) && !screen_flow::is_selecting() {
         composer::show();
     }
 }
 
 pub fn show_settings() {
-    if !STOPPING.with(Cell::get) {
+    if !STOPPING.with(Cell::get) && !screen_flow::is_selecting() {
         settings_ui::show();
     }
 }
@@ -175,10 +317,115 @@ fn preview_class(name: &[u16]) -> bool {
         .any(|class| class.encode_utf16().eq(name.iter().copied()))
 }
 
-unsafe fn is_preview_window(window: HWND) -> bool {
+fn capture_panel_class(name: &[u16]) -> bool {
+    CAPTURE_PAUSED_WINDOWS
+        .iter()
+        .any(|class| class.encode_utf16().eq(name.iter().copied()))
+}
+
+unsafe fn window_class_matches(window: HWND, predicate: fn(&[u16]) -> bool) -> bool {
     let mut name = [0u16; 64];
     let len = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
-    len > 0 && preview_class(&name[..len as usize])
+    len > 0 && predicate(&name[..len as usize])
+}
+
+unsafe fn is_preview_window(window: HWND) -> bool {
+    window_class_matches(window, preview_class)
+}
+
+unsafe extern "system" fn collect_visible_capture_panels(window: HWND, owner: LPARAM) -> i32 {
+    if IsWindowVisible(window) != 0 && window_class_matches(window, capture_panel_class) {
+        (&mut *(owner as *mut Vec<HWND>)).push(window);
+    }
+    1
+}
+
+const CAPTURE_PANEL_FLAGS: u32 =
+    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+
+pub(crate) struct HiddenCapturePanels {
+    thread: u32,
+    windows: Vec<HWND>,
+}
+
+impl Drop for HiddenCapturePanels {
+    fn drop(&mut self) {
+        if STOPPING.with(Cell::get) {
+            return;
+        }
+        // Restore only the exact same visible-before-capture panels; our HWNDs
+        // remain alive, so the draft, focus preference and form fields survive.
+        for &window in &self.windows {
+            unsafe {
+                if GetWindowThreadProcessId(window, null_mut()) == self.thread
+                    && IsWindowVisible(window) == 0
+                    && window_class_matches(window, capture_panel_class)
+                {
+                    SetWindowPos(
+                        window,
+                        null_mut(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        CAPTURE_PANEL_FLAGS | SWP_SHOWWINDOW,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Temporarily hide this application's visible composer/settings without activating,
+/// moving or closing any window. Call on the UI thread around a single capture.
+pub(crate) fn hide_panels_for_capture() -> Result<HiddenCapturePanels, String> {
+    let controller = CONTROLLER.with(Cell::get);
+    let mut hidden = HiddenCapturePanels {
+        thread: 0,
+        windows: Vec::new(),
+    };
+    if controller.is_null() {
+        return Err("Không tìm thấy cửa sổ quản lý để chuẩn bị OCR.".into());
+    }
+    unsafe {
+        hidden.thread = GetWindowThreadProcessId(controller, null_mut());
+        let mut visible = Vec::with_capacity(CAPTURE_PAUSED_WINDOWS.len());
+        if hidden.thread == 0
+            || EnumThreadWindows(
+                hidden.thread,
+                Some(collect_visible_capture_panels),
+                (&mut visible as *mut Vec<HWND>) as LPARAM,
+            ) == 0
+        {
+            return Err("Không kiểm tra được các cửa sổ trước khi chụp OCR.".into());
+        }
+        for window in visible {
+            if GetWindowThreadProcessId(window, null_mut()) != hidden.thread
+                || !window_class_matches(window, capture_panel_class)
+                || IsWindowVisible(window) == 0
+            {
+                continue;
+            }
+            let succeeded = SetWindowPos(
+                window,
+                null_mut(),
+                0,
+                0,
+                0,
+                0,
+                CAPTURE_PANEL_FLAGS | SWP_HIDEWINDOW,
+            );
+            let still_visible = IsWindowVisible(window) != 0;
+            if !still_visible {
+                hidden.windows.push(window);
+            }
+            if succeeded == 0 || still_visible {
+                // Drop restores earlier windows, and we do not take any screenshot.
+                return Err("Không thể tạm ẩn khung NioTranslate trước khi chụp.".into());
+            }
+        }
+    }
+    Ok(hidden)
 }
 
 unsafe extern "system" fn collect_preview_window(window: HWND, owner: LPARAM) -> i32 {
@@ -193,6 +440,7 @@ unsafe fn finish_shutdown(controller: HWND) {
     if STOPPING.with(|flag| flag.replace(true)) {
         return;
     }
+    screen_flow::stop();
     tray::dispose();
     hotkeys::unregister(controller);
     KillTimer(controller, TICK);
@@ -268,6 +516,7 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             match action {
                 tray::Action::Show if !STOPPING.with(Cell::get) => rail::show(),
                 tray::Action::Settings => show_settings(),
+                tray::Action::Screen => show_screen_capture(),
                 tray::Action::Quit if !STOPPING.with(Cell::get) => {
                     if settings_ui::confirm_quit(null_mut()) {
                         quit_app();
@@ -279,16 +528,30 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         }
     }
     match msg {
+        #[cfg(feature = "public-prototype")]
+        SHOW_PUBLIC_SETTINGS => {
+            // Identical UI-thread/capture guards to using the Settings gear or tray.
+            show_settings();
+            0
+        }
         tray::ACTIVATE_EXISTING if !STOPPING.with(Cell::get) => {
             rail::show();
             0
         }
         WM_HOTKEY if !STOPPING.with(Cell::get) => {
-            let id = w as i32;
+            let Some(id) = hotkeys::logical_hotkey(w as i32, l) else {
+                return 0;
+            };
+            #[cfg(feature = "public-prototype")]
+            if settings_ui::consume_recording_hotkey(l) {
+                return 0;
+            }
             if id == hotkeys::SHOW_RAIL_ID {
                 rail::toggle();
             } else if id == hotkeys::SHOW_COMPOSER_ID {
                 show_composer();
+            } else if id == hotkeys::SHOW_SCREEN_CAPTURE_ID {
+                show_screen_capture();
             }
             0
         }
@@ -301,7 +564,10 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
                 }
             }
             tray::tick();
-            rail::tick();
+            if !screen_flow::is_selecting() {
+                rail::tick();
+                screen_flow::tick();
+            }
             0
         }
         WM_DESTROY => {
@@ -313,10 +579,14 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
 }
 
 fn main() {
+    #[cfg(feature = "public-prototype")]
+    let wake = public_startup_message(std::env::args_os().skip(1));
+    #[cfg(not(feature = "public-prototype"))]
+    let wake = tray::ACTIVATE_EXISTING;
     let _instance = match InstanceGuard::acquire() {
         Ok(Some(instance)) => instance,
         Ok(None) => {
-            show_existing_instance();
+            show_existing_instance(wake);
             return;
         }
         Err(code) => {
@@ -326,11 +596,21 @@ fn main() {
             return;
         }
     };
-    let Some(appdata) = std::env::var_os("LOCALAPPDATA") else {
-        message("Không tìm thấy thư mục hồ sơ người dùng Windows.");
-        return;
-    };
-    STORE.with(|s| s.replace(Some(SettingsStore::load(profile(appdata.into())))));
+    #[cfg(not(feature = "public-prototype"))]
+    {
+        let Some(appdata) = std::env::var_os("LOCALAPPDATA") else {
+            message("Không tìm thấy thư mục hồ sơ người dùng Windows.");
+            return;
+        };
+        STORE.with(|s| s.replace(Some(SettingsStore::load(profile(appdata.into())))));
+    }
+    #[cfg(feature = "public-prototype")]
+    if let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| settings::installed_preferences_path(&exe))
+    {
+        PUBLIC_PREFERENCES.with(|p| p.replace(Some(settings::PublicPreferences::load(path))));
+    }
     let (tx, rx) = mpsc::channel();
     let _ = PIPE.set(tx);
     INCOMING.with(|s| s.replace(Some(rx)));
@@ -375,7 +655,12 @@ fn main() {
         }
         let cfg = settings_current();
         // Another running version can own the hotkeys; rail still opens.
-        let _ = hotkeys::register(hwnd, &cfg.hotkey_expand, &cfg.hotkey_translate);
+        let _ = hotkeys::register_startup(
+            hwnd,
+            &cfg.hotkey_expand,
+            &cfg.hotkey_translate,
+            screen_hotkey(&cfg),
+        );
         if SetTimer(hwnd, TICK, 30, None) == 0 {
             DestroyWindow(hwnd);
             message("Không khởi động được bộ theo dõi menu nổi.");
@@ -386,7 +671,11 @@ fn main() {
             message(&error);
             return;
         }
-        rail::show();
+        rail::show_tab();
+        #[cfg(feature = "public-prototype")]
+        if wake == SHOW_PUBLIC_SETTINGS {
+            show_settings();
+        }
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             if settings_ui::pretranslate_message(&msg) {
@@ -404,6 +693,27 @@ fn main() {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "public-prototype")]
+    #[test]
+    fn public_show_settings_flag_is_explicit_and_not_the_normal_rail_wake() {
+        use std::ffi::OsString;
+
+        let check = |args: &[&str]| public_startup_message(args.iter().map(OsString::from));
+        assert_eq!(check(&[]), tray::ACTIVATE_EXISTING);
+        assert_eq!(
+            check(&["--unknown", "--show-settings=no"]),
+            tray::ACTIVATE_EXISTING
+        );
+        assert_eq!(
+            check(&["--SHOW-SETTINGS", "show-settings"]),
+            tray::ACTIVATE_EXISTING
+        );
+        assert_eq!(check(&["--show-settings"]), SHOW_PUBLIC_SETTINGS);
+        assert_eq!(check(&["--extra", "--show-settings"]), SHOW_PUBLIC_SETTINGS);
+        assert_ne!(SHOW_PUBLIC_SETTINGS, tray::ACTIVATE_EXISTING);
+        assert_ne!(SHOW_PUBLIC_SETTINGS, tray::CALLBACK);
+    }
+
     #[test]
     fn shutdown_only_accepts_this_previews_ui_classes() {
         for class in PREVIEW_WINDOWS {
@@ -420,6 +730,27 @@ mod tests {
     }
 
     #[test]
+    fn screen_picker_only_hides_our_content_panels() {
+        for class in CAPTURE_PAUSED_WINDOWS {
+            assert!(capture_panel_class(
+                &class.encode_utf16().collect::<Vec<_>>()
+            ));
+        }
+        for other in [
+            PREVIEW_WINDOWS[0],
+            "NioTranslate.Native.OneShotCapture",
+            "NioTranslate.Native.ScreenResult.v1",
+            "NioTranslate.NativeComposer.v1.copy",
+            "Chrome_WidgetWin_1",
+        ] {
+            assert!(!capture_panel_class(
+                &other.encode_utf16().collect::<Vec<_>>()
+            ));
+        }
+    }
+
+    #[test]
+    #[cfg(not(feature = "public-prototype"))]
     fn preview_store_is_separate_from_current_install() {
         assert!(
             profile(PathBuf::from("C:/test")).ends_with("NioTranslateNativePreview/settings.json")

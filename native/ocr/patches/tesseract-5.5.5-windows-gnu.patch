@@ -1,0 +1,38 @@
+--- tesseract-5.5.5/upstream/CMakeLists.txt
++++ tesseract-5.5.5/NioTranslate-cross/CMakeLists.txt
+@@ -380,7 +380,12 @@
+     set(LIB_pthread pthread)
+   endif()
+ elseif(WIN32)
+-  set(LIB_Ws2_32 Ws2_32)
++  # NioTranslate cross-build: GNU import library names are case-sensitive on Linux.
++  if(MINGW)
++    set(LIB_Ws2_32 ws2_32)
++  else()
++    set(LIB_Ws2_32 Ws2_32)
++  endif()
+ endif()
+ 
+ add_definitions("-DCMAKE_BUILD")
+@@ -455,12 +460,15 @@
+ endif(NOT Leptonica_FOUND)
+ include_directories(${Leptonica_INCLUDE_DIRS})
+ 
+-check_leptonica_tiff_support()
+-if ((NOT LEPT_TIFF_RESULT EQUAL 0) AND LEPT_TIFF_COMPILE_SUCCESS)
+-  message(NOTICE "Leptonica was build without TIFF support! Disabling TIFF support...")
+-  set(DISABLE_TIFF ON)
+-elseif(NOT ${CMAKE_VERSION} VERSION_LESS "3.25")
+-  message(STATUS "Leptonica was build with TIFF support.")
++# NioTranslate cross-build: do not try_run a Windows TIFF probe when TIFF is explicitly disabled.
++if(NOT DISABLE_TIFF)
++  check_leptonica_tiff_support()
++  if ((NOT LEPT_TIFF_RESULT EQUAL 0) AND LEPT_TIFF_COMPILE_SUCCESS)
++    message(NOTICE "Leptonica was build without TIFF support! Disabling TIFF support...")
++    set(DISABLE_TIFF ON)
++  elseif(NOT ${CMAKE_VERSION} VERSION_LESS "3.25")
++    message(STATUS "Leptonica was build with TIFF support.")
++  endif()
+ endif()
+ 
+ # Check for optional libraries.

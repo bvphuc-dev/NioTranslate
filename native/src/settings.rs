@@ -11,6 +11,8 @@ pub struct AppSettings {
     pub target_lang: String,
     pub hotkey_expand: String,
     pub hotkey_translate: String,
+    pub ocr_enabled: bool,
+    pub hotkey_ocr: String,
     pub api_base_url: String,
     pub api_model: String,
     pub api_key: String,
@@ -26,6 +28,8 @@ impl Default for AppSettings {
             target_lang: "vi".into(),
             hotkey_expand: "Alt+K".into(),
             hotkey_translate: "Alt+Shift+D".into(),
+            ocr_enabled: false,
+            hotkey_ocr: DEFAULT_OCR_HOTKEY.into(),
             api_base_url: String::new(),
             api_model: String::new(),
             api_key: String::new(),
@@ -34,6 +38,7 @@ impl Default for AppSettings {
     }
 }
 
+pub const DEFAULT_OCR_HOTKEY: &str = "Alt+Shift+S";
 const FOSTA_BASE_URL: &str = "https://codex.fosta.app/v1";
 const FOSTA_DEFAULT_MODEL: &str = "gpt-6.2-sol";
 
@@ -106,6 +111,7 @@ impl SettingsStore {
             "vi".into()
         };
         next.target_lang = next.target_lang.trim().chars().take(16).collect();
+        next.hotkey_ocr = next.hotkey_ocr.trim().chars().take(64).collect();
         next.api_base_url = next
             .api_base_url
             .trim()
@@ -253,6 +259,40 @@ fn unprotect_api_key(_bytes: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_ocr_defaults_are_opt_in_for_new_and_existing_profiles() {
+        let fresh = AppSettings::default();
+        assert!(!fresh.ocr_enabled);
+        assert_eq!(fresh.hotkey_ocr, "Alt+Shift+S");
+
+        let prior: AppSettings = serde_json::from_str(
+            r#"{"hotkey_expand":"Ctrl+Alt+K","hotkey_translate":"Ctrl+Alt+D","target_lang":"en"}"#,
+        )
+        .unwrap();
+        assert!(!prior.ocr_enabled);
+        assert_eq!(prior.hotkey_ocr, DEFAULT_OCR_HOTKEY);
+        assert_eq!(prior.hotkey_expand, "Ctrl+Alt+K");
+        assert_eq!(prior.hotkey_translate, "Ctrl+Alt+D");
+        assert_eq!(prior.target_lang, "en");
+        assert!(prior.api_key.is_empty());
+    }
+
+    #[test]
+    fn screen_ocr_opt_in_and_custom_shortcut_round_trip() {
+        let chosen = AppSettings {
+            ocr_enabled: true,
+            hotkey_ocr: "Ctrl+Alt+Q".into(),
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_value(chosen).unwrap();
+        let again: AppSettings = serde_json::from_value(json).unwrap();
+        assert!(again.ocr_enabled);
+        assert_eq!(again.hotkey_ocr, "Ctrl+Alt+Q");
+        assert_eq!(again.hotkey_expand, "Alt+K");
+        assert_eq!(again.hotkey_translate, "Alt+Shift+D");
+        assert!(again.api_key.is_empty());
+    }
 
     #[test]
     fn fosta_model_default_fills_only_the_blank_model_on_approved_base() {
