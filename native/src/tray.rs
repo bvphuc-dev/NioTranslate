@@ -19,6 +19,7 @@ const NIN_KEY_SELECT: u32 = NIN_SELECT | 1;
 const MENU_SHOW: u32 = 1;
 const MENU_SETTINGS: u32 = 2;
 const MENU_QUIT: u32 = 3;
+const MENU_SCREEN: u32 = 4;
 
 #[derive(Clone, Copy)]
 struct Tray {
@@ -32,6 +33,7 @@ struct Tray {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Show,
+    Screen,
     Settings,
     Quit,
     Handled,
@@ -204,6 +206,7 @@ fn menu(tray: Tray) -> Action {
             AppendMenuW(menu, MF_STRING, id as usize, wide(text).as_ptr()) != 0
         };
         if !add(MENU_SHOW, "Mở thanh dịch")
+            || !add(MENU_SCREEN, "Dịch màn hình")
             || !add(MENU_SETTINGS, "Cài đặt")
             || AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null()) == 0
             || !add(MENU_QUIT, "Thoát app")
@@ -234,6 +237,7 @@ fn menu(tray: Tray) -> Action {
         PostMessageW(tray.owner, WM_NULL, 0, 0);
         match command {
             MENU_SHOW => Action::Show,
+            MENU_SCREEN => Action::Screen,
             MENU_SETTINGS => Action::Settings,
             MENU_QUIT => Action::Quit,
             _ => {
