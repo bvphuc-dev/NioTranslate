@@ -8,6 +8,7 @@ use std::{
 
 const RC_FILE: &str = "niotranslate-app.rc";
 const ICON_FILE: &str = "niotranslate-cat-01.ico";
+const MANIFEST_FILE: &str = "niotranslate-native.manifest";
 
 fn configured(name: &str) -> Option<OsString> {
     env::var_os(name).filter(|value| !value.is_empty())
@@ -52,6 +53,7 @@ fn compile_gnu(assets: &Path, output: &Path) -> io::Result<Output> {
 fn main() {
     println!("cargo:rerun-if-changed=assets/{RC_FILE}");
     println!("cargo:rerun-if-changed=assets/{ICON_FILE}");
+    println!("cargo:rerun-if-changed=assets/{MANIFEST_FILE}");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -66,10 +68,13 @@ fn main() {
         "Missing approved native app icon: {}",
         icon.display()
     );
+    assert!(assets.join(MANIFEST_FILE).is_file(), "Missing native compatibility manifest");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let env_name = env::var("CARGO_CFG_TARGET_ENV").expect("Cargo target environment");
     let (resource, result) = match env_name.as_str() {
         "msvc" => {
+            // Resource ID 1 already supplies the complete process manifest.
+            println!("cargo:rustc-link-arg-bin=niotranslate-native=/MANIFEST:NO");
             let path = out.join("niotranslate-app.res");
             let result = compile_msvc(&assets, &path);
             (path, result)
