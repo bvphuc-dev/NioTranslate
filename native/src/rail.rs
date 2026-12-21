@@ -95,11 +95,26 @@ impl Motion {
 struct Edge {
     since: Option<Instant>,
     require_departure: bool,
+    approach: Option<(i32, i32, i32, i32, u32)>,
 }
 impl Edge {
     fn dismiss(&mut self) {
         self.since = None;
+        self.approach = None;
         self.require_departure = true;
+    }
+    // No monitor data is not evidence that a deliberately dismissed tab was left.
+    fn forget_dwell(&mut self) {
+        self.approach = None;
+        self.since = None;
+    }
+    fn sample(&mut self, area: RECT, dpi: u32, point: POINT, t: Instant) -> bool {
+        let key = (area.left, area.top, area.right, area.bottom, dpi);
+        if self.approach != Some(key) {
+            self.since = None;
+            self.approach = Some(key);
+        }
+        self.update(contains_point(hover_aperture(area, dpi), point), t)
     }
     fn update(&mut self, near: bool, now: Instant) -> bool {
         if !near {
@@ -225,6 +240,33 @@ fn work_at(pt: POINT) -> Result<RECT> {
 
 fn contains_point(r: RECT, p: POINT) -> bool {
     p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
+}
+
+// Keep the visible 8 x 66 DIP tab unchanged; use a slightly more forgiving,
+// centred 16 x 90 DIP target without making the entire edge a hot zone.
+fn hover_aperture(area: RECT, dpi: u32) -> RECT {
+    let dip = |v: i32| (v * dpi_in_range(dpi) as i32 + 48) / 96;
+    let w = dip(16).min(area.right.saturating_sub(area.left).max(0));
+    let h = dip(90).min(area.bottom.saturating_sub(area.top).max(0));
+    let pos = dock_position(area, w, h);
+    RECT { left: pos.x, top: pos.y, right: area.right, bottom: pos.y.saturating_add(h) }
+}
+
+fn hover_monitor(s: State, point: POINT) -> Option<(RECT, u32)> {
+    if let Some(area) = s.work.filter(|r| contains_point(*r, point)) {
+        return Some((area, s.dpi));
+    }
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONULL) };
+    if monitor.0.is_null() { return None; }
+    let area = work_area(monitor).ok()?;
+    if s.work.is_some_and(|r| rect_equal(r, area)) {
+        return Some((area, s.dpi));
+    }
+    // The rail HWND still belongs to its old monitor. Do not consult a
+    // foreign window's DPI or change the process's DPI context here: all
+    // supported render scales are >= 96. Start with a conservative inner
+    // target; dock_at_work reads the effective HWND DPI after the move.
+    Some((area, renderer::BASE_DPI))
 }
 
 fn rect_equal(a: RECT, b: RECT) -> bool {
@@ -575,7 +617,10 @@ fn hide_now() {
 
 fn dock_at_mouse() -> Result<()> {
     create()?;
-    let work = work_at(mouse_point()?)?;
+    dock_at_work(work_at(mouse_point()?)?)
+}
+
+fn dock_at_work(work: RECT) -> Result<()> {
     let old = state();
     if old.work.is_some_and(|r| rect_equal(r, work)) {
         return Ok(());
@@ -824,7 +869,12 @@ pub fn resume_after_capture() {
     change(|s| s.suspensions -= 1);
     // A nested picker can also be interrupted by full app shutdown.
     if s.suspensions == 1 && !s.hwnd.0.is_null() && unsafe { IsWindow(Some(s.hwnd)) }.as_bool() {
-        report(settle(Mode::Tab));
+        if let Err(error) = settle(Mode::Tab) {
+            // The modal restoration can fail transiently, independently of any
+            // animation. Allow exactly one deferred repaint via the controller.
+            report(Err(error));
+            change(|s| s.recover_after = Some(now() + RECOVERY_DELAY));
+        }
     }
 }
 
@@ -838,21 +888,36 @@ pub fn tick() {
         report(settle(Mode::Tab)); // bounded retry, no repeated render/log loop
         return;
     }
-    let (Ok(pt), Some(r)) = (mouse_point(), s.rect) else {
+    let Ok(pt) = mouse_point() else {
+        change(|s| s.edge.forget_dwell());
         return;
     };
     let now = now();
-    let inside = contains_point(r, pt);
     if s.mode == Mode::Tab {
-        // Hover only the real rendered tab's rectangle, not a wide invisible screen band.
+        let Some((area, dpi)) = hover_monitor(s, pt) else {
+            change(|s| s.edge.forget_dwell());
+            return;
+        };
         let mut edge = s.edge;
-        let open = edge.update(inside, now);
+        let open = edge.sample(area, dpi, pt, now);
         change(|s| s.edge = edge);
         if open {
-            recover_animation(animated_to(Mode::Hover));
+            let result = (|| {
+                if !s.work.is_some_and(|r| rect_equal(r, area)) {
+                    dock_at_work(area)?;
+                    settle(Mode::Tab)?;
+                    // Moving the HWND hid its old pixels, which internally
+                    // latched dismissal. This was a completed hover, not a close.
+                    change(|s| s.edge = Edge::default());
+                }
+                animated_to(Mode::Hover)
+            })();
+            recover_animation(result);
         }
         return;
     }
+    let Some(r) = s.rect else { return; };
+    let inside = contains_point(r, pt);
     if !s.mode.is_open() {
         return;
     }
@@ -1377,7 +1442,7 @@ mod tests {
     }
 
     #[test]
-    fn hover_tab_is_only_the_rendered_dormant_span() {
+    fn painted_tab_bounds_are_not_expanded_by_hover_hit_testing() {
         let screen = RECT {
             left: -1500,
             top: -30,

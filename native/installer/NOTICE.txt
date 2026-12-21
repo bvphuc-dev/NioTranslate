@@ -9,8 +9,9 @@ The application uses Rust 1.100.0, x86_64-pc-windows-gnu, with the Debian GCC Mi
 The application and OCR executable import Windows' inbox msvcrt.dll. No copy of that
 Windows system DLL or Microsoft Visual Studio runtime redistributable is supplied.
 
-On-device OCR uses Tesseract 5.5.5 and Leptonica 1.87.0 with separate English and Simplified
-Chinese recognition models. The OCR executable is compiled with the same GNU MinGW-w64
+On-device OCR uses Tesseract 5.5.5 and Leptonica 1.87.0 with separate recognition models for
+English, Simplified Chinese, French, Japanese, Korean, Russian and Spanish.
+The OCR executable is compiled with the same GNU MinGW-w64
 family, including applicable GCC and MinGW-w64 runtime notices below. Toolchain copyrights
 cover a broader set of software than what is linked into the delivered program.
 
@@ -51,11 +52,20 @@ Leptonica 1.87.0 (compiled into the OCR executable)
   Copyright (C) 2001-2020 Leptonica. All rights reserved.
   Full copyright notice, conditions and disclaimer: ocr/licenses/leptonica.txt.
 
-tessdata_fast recognition models (English and Simplified Chinese)
-  Source: https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd
-  The corresponding Apache License 2.0 texts are included as:
-    ocr/licenses/eng.traineddata.txt
-    ocr/licenses/chi_sim.traineddata.txt
+tessdata_fast recognition models
+  Existing English and Simplified Chinese distribution source (unmodified):
+  https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd
+  Added French, Japanese, Korean, Russian and Spanish distribution source (unmodified):
+  https://github.com/tesseract-ocr/tessdata_fast/tree/65727574dfcd264acbb0c3e07860e4e9e9b22185
+  All recognition models are provided under Apache License 2.0.
+  The model files and copies of the upstream license are installed as follows:
+    Simplified Chinese: ocr/tessdata/chi_sim.traineddata; ocr/licenses/chi_sim.traineddata.txt
+    English: ocr/tessdata/eng.traineddata; ocr/licenses/eng.traineddata.txt
+    French: ocr/tessdata/fra.traineddata; ocr/licenses/fra.traineddata.txt
+    Japanese: ocr/tessdata/jpn.traineddata; ocr/licenses/jpn.traineddata.txt
+    Korean: ocr/tessdata/kor.traineddata; ocr/licenses/kor.traineddata.txt
+    Russian: ocr/tessdata/rus.traineddata; ocr/licenses/rus.traineddata.txt
+    Spanish: ocr/tessdata/spa.traineddata; ocr/licenses/spa.traineddata.txt
 
 
 --- Prominent modification notice: Tesseract 5.5.5 build instructions ---
@@ -38074,6 +38084,38 @@ SHA-256 of original notice: 58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0de
 The MIT License (MIT)
 
 Copyright (c) 2014 Mathijs van de Nes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+--- roxmltree 0.20.0 (additional Rust dependency for Korean PAGE XML parsing) ---
+Registry: https://crates.io/crates/roxmltree/0.20.0
+Source: https://github.com/RazrFalcon/roxmltree/tree/6dffb22cb4113a168928ca9a2eec3c2961820a98
+Original crates.io archive SHA-256: 6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97
+Upstream license: MIT OR Apache-2.0. This distribution carries its original
+MIT copyright and permission notice below; the identical original Apache-2.0
+alternative text is reproduced earlier in this notice alongside other Rust
+dependencies (exact Apache text SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+The MIT License (MIT)
+
+Copyright (c) 2018 Yevhenii Reizner
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

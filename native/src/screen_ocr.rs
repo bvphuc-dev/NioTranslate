@@ -25,7 +25,7 @@ use windows_sys::Win32::{
 pub const DEFAULT_LANGUAGES: &str = "chi_sim+eng";
 #[cfg(not(feature = "public-prototype"))]
 const ENGINE_DIR: &str = r"C:\Program Files\Tesseract-OCR";
-const LOCALES: [&str; 4] = ["chi_sim", "eng", "chi_tra", "vie"];
+const LOCALES: [&str; 9] = ["chi_sim", "eng", "chi_tra", "vie", "kor", "jpn", "rus", "fra", "spa"];
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const REPARSE_POINT: u32 = 0x400;
 const MAX_SIDE: usize = 8192;
@@ -323,6 +323,13 @@ pub fn recognize_bgra_lines(
     pixels_bgra: &[u8],
     languages: &str,
 ) -> Result<Vec<OcrLine>, String> {
+    // Korean TSV word segmentation loses spacing. Tesseract PAGE line-level Unicode
+    // retains the complete line; positions remain in local image coordinates.
+    if languages == "kor" {
+        let raw = recognize_raw(width, height, pixels_bgra, languages, OutputMode::KoreanPage)?;
+        return crate::ocr_page::lines(&raw, width, height).map(|rows| rows.into_iter()
+            .map(|([left,top,right,bottom],text)| OcrLine { rect: RECT{left,top,right,bottom}, text }).collect());
+    }
     let output = recognize_raw(
         width,
         height,
@@ -337,13 +344,14 @@ pub fn recognize_bgra_lines(
 enum OutputMode {
     Plain,
     Positioned,
+    KoreanPage,
 }
 
 impl OutputMode {
     fn max_bytes(self) -> usize {
         match self {
             Self::Plain => MAX_OUTPUT_BYTES,
-            Self::Positioned => MAX_TSV_BYTES,
+            Self::Positioned | Self::KoreanPage => MAX_TSV_BYTES,
         }
     }
 }
@@ -531,7 +539,7 @@ fn run_ocr(runtime: Runtime, bmp: Vec<u8>, mode: OutputMode) -> Result<Vec<u8>, 
         .arg(model_arg)
         .args(["-l", &runtime.languages, "--oem", "1", "--psm"])
         .arg(match mode {
-            OutputMode::Plain => "6",
+            OutputMode::Plain | OutputMode::KoreanPage => "6",
             OutputMode::Positioned => "3", // Layout/column detection, no OSD model.
         })
         .creation_flags(CREATE_NO_WINDOW)
@@ -541,6 +549,9 @@ fn run_ocr(runtime: Runtime, bmp: Vec<u8>, mode: OutputMode) -> Result<Vec<u8>, 
     if matches!(mode, OutputMode::Positioned) {
         // Explicit parameters work with traineddata-only dirs (no configs/tsv).
         command.args(["-c", "tessedit_create_tsv=1", "-c", "tessedit_create_txt=0"]);
+    } else if matches!(mode, OutputMode::KoreanPage) {
+        command.args(["-c", "tessedit_create_page_xml=1", "-c", "page_xml_level=0",
+            "-c", "page_xml_polygon=0", "-c", "tessedit_create_txt=0"]);
     }
     let mut child = command
         .spawn()

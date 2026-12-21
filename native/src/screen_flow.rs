@@ -21,6 +21,7 @@ struct Job {
     height: u32,
     bgra: Arc<Vec<u8>>,
     settings: AppSettings,
+    ocr_language: &'static str,
 }
 
 type Reply = Result<(Vec<OverlayLabel>, usize), String>;
@@ -77,17 +78,23 @@ pub fn open() {
         return;
     }
     let settings = settings_current();
-    if !settings.ocr_enabled {
-        message("Hãy bật Dịch màn hình trong Cài đặt trước. Ảnh và OCR ở trên máy; chỉ chữ nhận dạng được gửi tới dịch vụ dịch đã cấu hình.");
-        return;
-    }
     #[cfg(feature = "public-prototype")]
     if let Some(issue) = translator::configuration_issue() {
         message(issue);
         return;
     }
-    // Check the requested set of installed languages before sampling any desktop pixels.
-    if let Err(error) = screen_ocr::preflight(screen_ocr::DEFAULT_LANGUAGES) {
+    // The nested modal pumps messages: reject repeat capture and pause rail ticking.
+    // On cancel leave the current viewer, OCR worker, geometry and generation intact.
+    SELECTING.with(|state| state.set(true));
+    let choice = crate::ocr_language_chooser::choose(crate::CONTROLLER.with(Cell::get));
+    SELECTING.with(|state| state.set(false));
+    if crate::STOPPING.with(Cell::get) { return; }
+    let ocr_language = match choice {
+        Ok(Some(lang)) => lang,
+        Ok(None) => return,
+        Err(error) => { message(&error); return; }
+    };
+    if let Err(error) = screen_ocr::preflight(ocr_language) {
         message(&error);
         return;
     }
@@ -152,6 +159,7 @@ pub fn open() {
             height,
             bgra,
             settings,
+            ocr_language,
         });
     });
     tick();
@@ -416,6 +424,7 @@ fn run(job: Job) -> Reply {
         height,
         bgra,
         settings,
+        ocr_language,
     } = job;
     if generation() != id {
         return Err(CANCELLED.into());
@@ -424,13 +433,13 @@ fn run(job: Job) -> Reply {
         width,
         height,
         bgra.as_slice(),
-        screen_ocr::DEFAULT_LANGUAGES,
+        ocr_language,
     );
     drop(bgra); // The network stage cannot access pixels; only the viewer retains them.
     if generation() != id {
         return Err(CANCELLED.into());
     }
-    let (regions, omitted) = prepare_regions(raw?, width, height, &settings.target_lang)?;
+    let (regions, omitted) = prepare_regions(raw?, width, height, "vi")?;
     if regions.is_empty() {
         return Ok((Vec::new(), omitted));
     }
@@ -448,7 +457,7 @@ fn run(job: Job) -> Reply {
     let translated = runtime.block_on(while_current(
         &GENERATION,
         id,
-        translator::translate_regions(&settings, &input, Some(&settings.target_lang)),
+        translator::translate_regions(&settings, &input, Some("vi")),
     ));
     if generation() != id {
         return Err(CANCELLED.into());
@@ -514,6 +523,7 @@ mod tests {
             height: 4,
             bgra: Arc::new(vec![0; 4 * 4 * 4]),
             settings: AppSettings::default(),
+            ocr_language: "eng",
         });
         assert!(flow.discard_queued_and_has_active_work(12));
         assert!(flow.queued.is_none());

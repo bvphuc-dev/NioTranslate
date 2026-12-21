@@ -19,8 +19,8 @@ use windows_sys::Win32::{
         },
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
-            GetCapture, GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE,
-            VK_RETURN, VK_SHIFT, VK_TAB,
+            GetCapture, GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL,
+            VK_ESCAPE, VK_MENU, VK_RETURN, VK_SHIFT, VK_TAB,
         },
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -47,6 +47,9 @@ const EDIT_CLASS: &str = "EDIT";
 const BUTTON_CLASS: &str = "BUTTON";
 const CLASS: &str = "NioTranslate.NativeComposer.v1";
 const SUBCLASS: usize = 1;
+const STATUS_PULSE_TIMER: usize = 0x4e50;
+const STATUS_TRANSLATING: u32 = 0xF0C65B;
+const STATUS_TRANSLATED: u32 = 0x80DDA0;
 const PRIMARY_BUTTON_TEXT: &str = "Dịch";
 const PRIMARY_BUTTON_DIP: i32 = 15;
 const PRIMARY_BUTTON_WEIGHT: i32 = 600;
@@ -609,6 +612,9 @@ struct Ui {
     source_used: String,
     translation: String,
     original_shown: bool,
+    manually_placed: bool,
+    saved_target: String,
+    pulse: u8,
     status: &'static str,
     error: bool,
     ime: HWND,
@@ -629,6 +635,9 @@ impl Default for Ui {
             source_used: String::new(),
             translation: String::new(),
             original_shown: false,
+            manually_placed: false,
+            saved_target: String::new(),
+            pulse: 0,
             status: "Sẵn sàng",
             error: false,
             ime: null_mut(),
@@ -760,9 +769,12 @@ unsafe fn submit() {
         s.translation.clear();
         s.original_shown = false;
         s.busy = true;
-        s.status = "Đang dịch…";
+        s.pulse = 0;
+        s.status = "Đang dịch";
         s.error = false;
     });
+    let owner = UI.with(|u| u.borrow().hwnd);
+    if !owner.is_null() { SetTimer(owner, STATUS_PULSE_TIMER, 110, None); }
     set_result_text(control(RESULT), "");
     InvalidateRect(control(ORIGINAL), null(), 0);
     repaint();
@@ -802,6 +814,8 @@ pub fn update_result(result: Result<String, String>) {
         return;
     };
     unsafe {
+        let owner = UI.with(|u| u.borrow().hwnd);
+        if !owner.is_null() { KillTimer(owner, STATUS_PULSE_TIMER); }
         set_result_text(control(RESULT), &display);
         InvalidateRect(control(ORIGINAL), null(), 0);
         repaint();
@@ -985,6 +999,28 @@ unsafe fn window_material(hwnd: HWND, panel: Panel, try_glass: bool) -> bool {
     false
 }
 
+// SOURCE remains the same native EDIT class and message path. A documented
+// independent Win32 layer gives its native paint a fully opaque surface.
+unsafe fn source_is_opaque_layer(hwnd: HWND) -> bool {
+    if hwnd.is_null() || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYERED == 0 {
+        return false;
+    }
+    let (mut alpha, mut flags) = (0, 0);
+    GetLayeredWindowAttributes(hwnd, null_mut(), &mut alpha, &mut flags) != 0
+        && alpha == 255 && flags == LWA_ALPHA
+}
+
+unsafe fn composer_material(hwnd: HWND, panel: Panel) -> bool {
+    // Older or restricted systems use the existing solid parent and the same
+    // native EDIT renderer. No Source PrintClient path in either mode.
+    let opaque_source = source_is_opaque_layer(control(SOURCE));
+    window_material(hwnd, panel, opaque_source && theme::allow_translucency())
+}
+
+fn buffered_aux_edit(id: usize) -> bool {
+    id == TARGET as usize || id == RESULT as usize
+}
+
 fn shell_for_material(panel: Panel, acrylic: bool) -> ShellSurface {
     if acrylic {
         ShellSurface::for_compositor_rounded_window(panel)
@@ -1001,7 +1037,7 @@ unsafe fn refresh_glass(hwnd: HWND) {
     if !initialized {
         return;
     }
-    let acrylic = window_material(hwnd, panel, true);
+    let acrylic = composer_material(hwnd, panel);
     if acrylic != current {
         let shell = shell_for_material(panel, acrylic);
         UI.with(|u| {
@@ -1015,7 +1051,7 @@ unsafe fn refresh_glass(hwnd: HWND) {
 
 unsafe fn layout(hwnd: HWND, panel: Panel) {
     let dpi = panel.dpi;
-    let acrylic = window_material(hwnd, panel, true);
+    let acrylic = composer_material(hwnd, panel);
     let shell = shell_for_material(panel, acrylic);
     let f = [
         chrome_font(dpi, 17, 650),
@@ -1092,20 +1128,30 @@ unsafe fn create_child(parent: HWND, id: u16, instance: *mut std::ffi::c_void) -
         RESULT => RESULT_STYLE,
         _ => BS_OWNERDRAW as u32,
     };
-    let child = CreateWindowExW(
-        0,
-        kind.as_ptr(),
-        title.as_ptr(),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | more,
-        0,
-        0,
-        0,
-        0,
-        parent,
-        id as usize as HMENU,
-        instance,
-        null(),
+    let create = |extended, side| CreateWindowExW(
+        extended, kind.as_ptr(), title.as_ptr(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | more,
+        0, 0, side, side, parent, id as usize as HMENU, instance, null(),
     );
+    let child = if id == SOURCE {
+        // Parent is still hidden and this child has never held a draft or
+        // keyboard focus. If initialization fails, replace only this empty
+        // initial HWND, before installing its subclass or exposing anything.
+        let isolated = create(WS_EX_LAYERED, 1);
+        if !isolated.is_null()
+            && GetClassLongW(isolated, GCL_STYLE) & (CS_OWNDC | CS_CLASSDC) == 0
+            && SetLayeredWindowAttributes(isolated, 0, 255, LWA_ALPHA) != 0
+            && source_is_opaque_layer(isolated)
+        {
+            isolated
+        } else {
+            if !isolated.is_null() {
+                DestroyWindow(isolated);
+            }
+            create(0, 0)
+        }
+    } else {
+        create(0, 0)
+    };
     if !child.is_null() {
         SetWindowSubclass(child, Some(child_proc), SUBCLASS, id as usize);
         if id == SOURCE {
@@ -1118,11 +1164,40 @@ unsafe fn create_child(parent: HWND, id: u16, instance: *mut std::ffi::c_void) -
     child
 }
 
+fn is_source_select_all_key(msg: u32, key: WPARAM, ctrl: bool, alt: bool, shift: bool) -> bool {
+    msg == WM_KEYDOWN && key == b'A' as WPARAM && ctrl && !alt && !shift
+}
+
+/// Consume only the native Source's Ctrl+A before TranslateMessage can add
+/// WM_CHAR 0x01. Delete, Backspace, clipboard and undo stay with native EDIT.
+pub(crate) fn pretranslate_message(msg: &MSG) -> bool {
+    if msg.message != WM_KEYDOWN || msg.wParam != b'A' as WPARAM {
+        return false;
+    }
+    let source = control(SOURCE);
+    if source.is_null() || msg.hwnd != source || UI.with(|u| u.borrow().ime == source) {
+        return false;
+    }
+    unsafe {
+        if GetFocus() != source || !is_source_select_all_key(
+            msg.message, msg.wParam, GetKeyState(VK_CONTROL as i32) < 0,
+            GetKeyState(VK_MENU as i32) < 0, GetKeyState(VK_SHIFT as i32) < 0,
+        ) {
+            return false;
+        }
+        SendMessageW(source, EM_SETSEL, 0, -1);
+    }
+    true
+}
+
 /// Show the persistent composer and focus the Unicode input control.
 pub fn show() {
     unsafe {
-        let work = work_area();
         let mut hwnd = UI.with(|u| u.borrow().hwnd);
+        let mut pos: RECT = zeroed();
+        let keep = !hwnd.is_null() && UI.with(|u| u.borrow().manually_placed) && GetWindowRect(hwnd, &mut pos) != 0;
+        let desired = keep.then_some((pos.left, pos.top));
+        let work = if keep { monitor_work(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) } else { work_area() };
         if hwnd.is_null() {
             let instance = GetModuleHandleW(null());
             let class = wide(CLASS);
@@ -1158,7 +1233,7 @@ pub fn show() {
             }
         }
         let dpi = GetDpiForWindow(hwnd);
-        let Some(first) = place_in_work_area(work, dpi, None) else {
+        let Some(first) = place_in_work_area(work, dpi, desired) else {
             return;
         };
         fit_window(hwnd, first, true);
@@ -1166,8 +1241,23 @@ pub fn show() {
         // run synchronously. Read the DPI of that actual HWND, not the cursor.
         let target_dpi = GetDpiForWindow(hwnd);
         if target_dpi != dpi {
-            if let Some(final_place) = place_in_work_area(work, target_dpi, None) {
+            if let Some(final_place) = place_in_work_area(work, target_dpi, desired) {
                 fit_window(hwnd, final_place, false);
+            }
+        }
+        let saved = crate::settings_current().target_lang;
+        let field = control(TARGET);
+        if !field.is_null() {
+            let current = target_code(&text_of(field));
+            let apply = UI.with(|u| {
+                let mut s = u.borrow_mut();
+                let apply = s.saved_target.is_empty() || (s.saved_target != saved && current == s.saved_target);
+                s.saved_target.clone_from(&saved);
+                apply
+            });
+            if apply {
+                let display = match saved.as_str() { "vi" => "Tiếng Việt", "en" => "Tiếng Anh", "zh" => "Tiếng Trung", "ja" => "Tiếng Nhật", "ko" => "Tiếng Hàn", "fr" => "Tiếng Pháp", x => x };
+                SetWindowTextW(field, wide(display).as_ptr());
             }
         }
         ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -1198,7 +1288,10 @@ fn native_ink_present(pixels: &[u32], bg: u32) -> bool {
     false
 }
 
-unsafe fn paint_native_edit_opaque(hwnd: HWND, id: usize) -> bool {
+unsafe fn paint_buffered_aux_edit(hwnd: HWND, id: usize) -> bool {
+    if !buffered_aux_edit(id) {
+        return false; // SOURCE always has one renderer: native EDIT.
+    }
     let mut rc: RECT = zeroed();
     if GetClientRect(hwnd, &mut rc) == 0 {
         return false;
@@ -1212,14 +1305,8 @@ unsafe fn paint_native_edit_opaque(hwnd: HWND, id: usize) -> bool {
         SOURCE_BG
     };
     dib.pixels_mut().fill(0xff00_0000 | bg);
-    // Ask the Edit to paint itself before consuming its real update region.
-    // A hidden/unsupported native Edit may legitimately decline WM_PRINTCLIENT.
-    // In that case fall through to its unmodified WM_PAINT, never paint a blank.
     DefSubclassProc(
-        hwnd,
-        WM_PRINTCLIENT,
-        dib.dc as WPARAM,
-        (PRF_CLIENT | PRF_ERASEBKGND) as LPARAM,
+        hwnd, WM_PRINTCLIENT, dib.dc as WPARAM, (PRF_CLIENT | PRF_ERASEBKGND) as LPARAM,
     );
     GdiFlush();
     if GetWindowTextLengthW(hwnd) > 0 && !native_ink_present(dib.pixels_mut(), bg) {
@@ -1518,9 +1605,9 @@ unsafe extern "system" fn child_proc(
     }
     match msg {
         WM_PAINT
-            if (edit || id == RESULT as usize)
+            if buffered_aux_edit(id)
                 && UI.with(|u| u.borrow().acrylic)
-                && paint_native_edit_opaque(hwnd, id) =>
+                && paint_buffered_aux_edit(hwnd, id) =>
         {
             if custom {
                 paint_result_scroll(hwnd);
@@ -2022,14 +2109,14 @@ unsafe fn paint(hwnd: HWND) {
 }
 
 unsafe fn paint_client(dc: HDC, draw_shell: bool) {
-    let (panel, fonts, status, err, ready) = UI.with(|u| {
+    let (panel, fonts, status, err, ready, busy, pulse) = UI.with(|u| {
         let s = u.borrow();
         (
             s.panel,
             s.fonts,
             s.status,
             s.error,
-            !s.translation.is_empty(),
+            !s.translation.is_empty(), s.busy, s.pulse,
         )
     });
     let dpi = panel.dpi;
@@ -2121,13 +2208,15 @@ unsafe fn paint_client(dc: HDC, draw_shell: bool) {
     // The status strings and their success mark carry meaning independently of color.
     let status_color = if err {
         SILVER
-    } else if ready {
-        STATUS_READY
+    } else if busy {
+        STATUS_TRANSLATING
+    } else if ready && status == "Đã dịch" {
+        STATUS_TRANSLATED
     } else {
         MUTED
     };
     let mut status_bounds = layout((156 - dx, caption, 154, 22));
-    if ready && !err {
+    if busy || (ready && !err && status == "Đã dịch") {
         let f = fonts[2];
         let old = if f.is_null() {
             null_mut()
@@ -2144,25 +2233,22 @@ unsafe fn paint_client(dc: HDC, draw_shell: bool) {
             let full = status_bounds.right - status_bounds.left;
             let text_width = (extent.cx + 1).clamp(0, (full - px(16, dpi)).max(0));
             let start = status_bounds.right - text_width - px(14, dpi);
-            let pen = px(1, dpi);
-            line(
-                dc,
-                start,
-                px(caption + 11, dpi),
-                start + px(4, dpi),
-                px(caption + 15, dpi),
-                STATUS_READY,
-                pen,
-            );
-            line(
-                dc,
-                start + px(4, dpi),
-                px(caption + 15, dpi),
-                start + px(10, dpi),
-                px(caption + 8, dpi),
-                STATUS_READY,
-                pen,
-            );
+            let cx = start + px(5, dpi);
+            let cy = px(caption + 11, dpi);
+            let dot = px(3, dpi);
+            let box_at = |r| RECT { left: cx-r, top: cy-r, right: cx+r+1, bottom: cy+r+1 };
+            if busy {
+                let phase = f32::from(pulse % 8) / 7.0;
+                let ring = px(4 + (phase * 3.0).round() as i32, dpi);
+                let mix = |shift| {
+                    let shift: u32 = shift;
+                    let a = ((STATUS_TRANSLATING >> shift) & 255) as f32;
+                    let b = ((BK >> shift) & 255) as f32;
+                    ((a + (b-a)*phase).round() as u32) << shift
+                };
+                rounded(dc, box_at(ring), ring*2, None, mix(16)|mix(8)|mix(0));
+            }
+            rounded(dc, box_at(dot), dot*2, Some(status_color), status_color);
             status_bounds.left += px(16, dpi);
         }
     }
@@ -2181,6 +2267,25 @@ unsafe fn paint_client(dc: HDC, draw_shell: bool) {
     );
 }
 
+fn draggable_header(panel: Panel, x: i32, y: i32) -> bool {
+    // Only the blank title/brand surface; no input, text, or button ever becomes draggable.
+    let settings_left = panel.control(SETTINGS, CONTROLS[1].1).0;
+    x >= px(50, panel.dpi) && x < px(settings_left-3, panel.dpi)
+        && y >= px(5,panel.dpi) && y < px(53,panel.dpi)
+}
+#[cfg(test)]
+#[test]
+fn title_drag_region_excludes_all_inputs_and_actions() {
+    for panel in [Panel::full(96), Panel { dpi: 144, width: MIN_PANEL_W, height: MIN_PANEL_H }] {
+        let dpi = panel.dpi;
+        assert!(draggable_header(panel, px(80,dpi), px(25,dpi)));
+        for (id,bounds) in CONTROLS {
+            let r = rect(dpi, panel.control(id,bounds));
+            assert!(!draggable_header(panel,(r.left+r.right)/2,(r.top+r.bottom)/2));
+        }
+        assert!(!draggable_header(panel,px(80,dpi),px(57,dpi)));
+    }
+}
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
@@ -2225,7 +2330,29 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         }
         // A captionless popup: only our inset blue/silver rim is drawn.
         WM_NCCALCSIZE | WM_NCPAINT => 0,
-        WM_NCHITTEST => HTCLIENT as LRESULT,
+        WM_NCHITTEST => {
+            let mut point = POINT { x: l as i16 as i32, y: (l >> 16) as i16 as i32 };
+            if ScreenToClient(hwnd, &mut point) != 0 {
+                let panel = UI.with(|u| u.borrow().panel);
+                if draggable_header(panel, point.x, point.y) { return HTCAPTION as LRESULT; }
+            }
+            HTCLIENT as LRESULT
+        }
+        WM_EXITSIZEMOVE => { UI.with(|u| u.borrow_mut().manually_placed = true); 0 }
+        WM_TIMER if w == STATUS_PULSE_TIMER => {
+            let busy = UI.with(|u| { let mut s=u.borrow_mut(); s.pulse=s.pulse.wrapping_add(1); s.busy });
+            if busy && IsWindowVisible(hwnd) != 0 {
+                let panel = UI.with(|u| u.borrow().panel);
+                let (dx, cut, _) = panel.cuts();
+                InvalidateRect(hwnd, &rect(panel.dpi,(150-dx,RESULT_CAPTION_Y-cut,164,24)),0);
+            } else { KillTimer(hwnd,STATUS_PULSE_TIMER); }
+            0
+        }
+        WM_SHOWWINDOW => {
+            if w != 0 && UI.with(|u| u.borrow().busy) { SetTimer(hwnd, STATUS_PULSE_TIMER, 110, None); }
+            else if w == 0 { KillTimer(hwnd, STATUS_PULSE_TIMER); }
+            DefWindowProcW(hwnd,msg,w,l)
+        }
         WM_NCACTIVATE => 1,
         WM_ACTIVATE if w & 0xffff != WA_INACTIVE as WPARAM => {
             refresh_glass(hwnd);
@@ -2643,6 +2770,105 @@ mod shell_tests {
                 0xff00_0000 | g.row_color(inside)
             );
             unsafe { DeleteObject(region) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod source_selection_visual_tests {
+    use super::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_DELETE;
+    use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_UNDO};
+
+    #[test]
+    fn source_select_all_pretranslation_matches_plain_ctrl_a_only() {
+        let key = b'A' as WPARAM;
+        assert!(is_source_select_all_key(WM_KEYDOWN, key, true, false, false));
+        assert!(!is_source_select_all_key(WM_KEYDOWN, key, false, false, false));
+        assert!(!is_source_select_all_key(WM_KEYDOWN, key, true, true, false));
+        assert!(!is_source_select_all_key(WM_KEYDOWN, key, true, false, true));
+        assert!(!is_source_select_all_key(WM_SYSKEYDOWN, key, true, false, false));
+        assert!(!is_source_select_all_key(WM_CHAR, 0x01, true, false, false));
+        assert!(!is_source_select_all_key(WM_KEYDOWN, b'V' as WPARAM, true, false, false));
+        assert!(!is_source_select_all_key(WM_KEYDOWN, VK_DELETE as WPARAM, true, false, false));
+    }
+
+    #[test]
+    fn only_auxiliary_edits_are_buffered() {
+        assert!(!buffered_aux_edit(SOURCE as usize));
+        assert!(buffered_aux_edit(TARGET as usize));
+        assert!(buffered_aux_edit(RESULT as usize));
+        assert!(!buffered_aux_edit(TRANSLATE as usize));
+    }
+
+    #[test]
+    #[ignore = "run on supported real Windows, where layered child capabilities can be confirmed"]
+    fn native_source_opaque_layer_keeps_class_styles_and_value() {
+        unsafe {
+            let module = GetModuleHandleW(null());
+            let host = CreateWindowExW(
+                0, wide("STATIC").as_ptr(), wide("").as_ptr(), WS_POPUP,
+                0, 0, 326, 480, null_mut(), null_mut(), module, null(),
+            );
+            assert!(!host.is_null());
+            let edit = create_child(host, SOURCE, module);
+            assert!(!edit.is_null());
+            // Hidden synthetic fixture: do not touch system clipboard or actual GUI.
+            let sample = "giữ alpha lại\r\n你好";
+            assert_ne!(SetWindowTextW(edit, wide(sample).as_ptr()), 0);
+            let original = GetWindowLongW(edit, GWL_STYLE);
+            assert!(source_is_opaque_layer(edit));
+            assert_ne!(GetWindowLongW(edit, GWL_EXSTYLE) as u32 & WS_EX_LAYERED, 0);
+            assert_eq!(GetWindowLongW(edit, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT, 0);
+            let mut class = [0u16; 16];
+            let n = GetClassNameW(edit, class.as_mut_ptr(), class.len() as i32);
+            assert!(n > 0);
+            assert!(String::from_utf16_lossy(&class[..n as usize]).eq_ignore_ascii_case(EDIT_CLASS));
+            assert_ne!(IsWindowUnicode(edit), 0);
+            assert_eq!(GetWindowLongW(edit, GWL_STYLE), original);
+            assert_eq!(text_of(edit), sample);
+            DestroyWindow(host);
+        }
+    }
+
+    #[test]
+    fn native_hidden_source_selection_delete_undo_keeps_utf16_text() {
+        struct HiddenSource(HWND);
+        impl Drop for HiddenSource {
+            fn drop(&mut self) {
+                unsafe { DestroyWindow(self.0); }
+            }
+        }
+
+        unsafe {
+            let module = GetModuleHandleW(null());
+            let parent = HiddenSource(CreateWindowExW(
+                0, wide("STATIC").as_ptr(), wide("").as_ptr(), WS_POPUP,
+                0, 0, 326, 480, null_mut(), null_mut(), module, null(),
+            ));
+            assert!(!parent.0.is_null());
+            let edit = create_child(parent.0, SOURCE, module);
+            assert!(!edit.is_null());
+            assert_ne!(IsWindowUnicode(edit), 0);
+            assert_eq!(GetWindowLongW(edit, GWL_STYLE) as u32 & ES_READONLY as u32, 0);
+            // Programmatic selection in a hidden HWND is only an EDIT contract
+            // check, not the real click/foreground/acrylic reproduction.
+            let before = "giữ alpha lại\r\n你好";
+            assert_ne!(SetWindowTextW(edit, wide(before).as_ptr()), 0);
+            let low = "giữ ".encode_utf16().count();
+            let high = low + "alpha".encode_utf16().count();
+            SendMessageW(edit, EM_SETSEL, low, high as LPARAM);
+            let mut a = 0u32;
+            let mut b = 0u32;
+            SendMessageW(edit, EM_GETSEL,
+                (&mut a as *mut u32) as WPARAM, (&mut b as *mut u32) as LPARAM,
+            );
+            assert_eq!((a, b), (low as u32, high as u32));
+            SendMessageW(edit, WM_KEYDOWN, VK_DELETE as WPARAM, 1);
+            assert_eq!(text_of(edit), "giữ  lại\r\n你好");
+            assert_ne!(SendMessageW(edit, EM_UNDO, 0, 0), 0);
+            assert_eq!(text_of(edit), before);
+            assert_eq!(IsWindowVisible(parent.0), 0);
         }
     }
 }

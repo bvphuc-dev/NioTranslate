@@ -8,18 +8,46 @@ from pathlib import Path
 import re
 import stat
 
+LANGUAGES = ("chi_sim", "eng", "fra", "jpn", "kor", "rus", "spa")
+PINS = Path(__file__).resolve().parents[1] / "build-pins" / "TESSDATA-FAST-7.tsv"
 FILES = {
     "NioTranslate.exe": "app",
     "NOTICE.txt": "notice",
-    "ocr/licenses/chi_sim.traineddata.txt": "notice",
-    "ocr/licenses/eng.traineddata.txt": "notice",
     "ocr/licenses/leptonica.txt": "notice",
     "ocr/licenses/tesseract-AUTHORS": "notice",
     "ocr/licenses/tesseract.txt": "notice",
-    "ocr/tessdata/chi_sim.traineddata": "ocr-model",
-    "ocr/tessdata/eng.traineddata": "ocr-model",
     "ocr/tesseract.exe": "ocr-exe",
+    **{f"ocr/tessdata/{lang}.traineddata": "ocr-model" for lang in LANGUAGES},
+    **{f"ocr/licenses/{lang}.traineddata.txt": "notice" for lang in LANGUAGES},
 }
+
+
+def read_pins(path):
+    lines = path.read_text(encoding="ascii").splitlines()
+    if not lines or lines[0].split("\t") != [
+        "language", "upstream_revision", "model_bytes", "model_sha256", "license_sha256"
+    ]:
+        raise ValueError("invalid OCR pin table header")
+    expected, seen = {}, set()
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) != 5:
+            raise ValueError("invalid OCR pin row")
+        lang, revision, size, model, license_digest = fields
+        if (lang not in LANGUAGES or lang in seen
+                or not re.fullmatch(r"[0-9a-f]{40}", revision)
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", size)
+                or not re.fullmatch(r"[0-9a-f]{64}", model)
+                or not re.fullmatch(r"[0-9a-f]{64}", license_digest)):
+            raise ValueError("invalid or duplicated OCR language pin")
+        seen.add(lang)
+        expected[f"ocr/tessdata/{lang}.traineddata"] = (int(size), model)
+        expected[f"ocr/licenses/{lang}.traineddata.txt"] = (None, license_digest)
+    if seen != set(LANGUAGES):
+        raise ValueError("missing required OCR language pin")
+    return expected
+
+
 DIRS = ("ocr", "ocr/licenses", "ocr/tessdata")
 
 
@@ -37,6 +65,7 @@ def quote(value):
 
 def fingerprint(root):
     allowed = set(DIRS) | set(FILES)
+    expected = read_pins(PINS)
     contents = {}
     for entry in root.iterdir():
         if entry.name not in allowed or not ordinary(entry, entry.name in DIRS):
@@ -61,6 +90,10 @@ def fingerprint(root):
             after = os.fstat(f.fileno())
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             raise ValueError("an expected payload file changed while hashing")
+        if name in expected:
+            size, reviewed_digest = expected[name]
+            if (size is not None and before.st_size != size) or digest != reviewed_digest:
+                raise ValueError(f"packaged OCR file does not match its pinned bytes: {name}")
         contents[name] = {"kind": kind, "bytes": before.st_size, "sha256": digest}
     identity = {
         "schema": "niotranslate-install-payload-fingerprint/1",
@@ -106,7 +139,7 @@ def include(root, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("payload", type=Path, help="fresh directory containing exactly the ten files")
+    parser.add_argument("payload", type=Path, help="fresh directory containing exactly the twenty reviewed files")
     parser.add_argument("--output", type=Path, help="write new include here; omit to print the fingerprint only")
     parser.add_argument("--expected-fingerprint", help="required when writing an include")
     args = parser.parse_args()

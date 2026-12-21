@@ -93,13 +93,15 @@ the native package registry disabled; do not run Windows probes in Linux.
    AMD64 console executable with only inbox KERNEL32 and msvcrt imports, no
    DLL companions or delay imports. Put it at `ocr/tesseract.exe` next to
    `ocr/tessdata/`, relative to the delivered desktop executable.
-4. Download the exact
-   [English](https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata)
-   model SHA-256 `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2`
-   and
-   [Simplified Chinese](https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/chi_sim.traineddata)
-   model SHA-256 `a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730`.
-   Store both in `ocr/tessdata` under their upstream basenames unchanged.
+4. Use all seven recognition models in [the pin table](build-pins/TESSDATA-FAST-7.tsv).
+   Each row records an immutable upstream revision, complete model byte count,
+   SHA-256 and license digest. From `https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/<revision>/`,
+   download `<language>.traineddata` and `LICENSE`. Install them under the
+   matching model and license paths below. Check the byte count and SHA-256;
+   a successful HTTP response alone is not proof of a complete model. The
+   generator refuses a missing, extra, truncated or substituted model, and
+   checks the license bytes for each language before issuing a fingerprint.
+   Do not add orientation data or other engines to the reviewed seven-language payload.
 
 ## Local installer assembly
 
@@ -110,19 +112,29 @@ external staging directory, verify and stage exactly:
 NioTranslate.exe
 NOTICE.txt
 ocr/tesseract.exe
-ocr/tessdata/eng.traineddata
 ocr/tessdata/chi_sim.traineddata
+ocr/tessdata/eng.traineddata
+ocr/tessdata/fra.traineddata
+ocr/tessdata/jpn.traineddata
+ocr/tessdata/kor.traineddata
+ocr/tessdata/rus.traineddata
+ocr/tessdata/spa.traineddata
 ocr/licenses/tesseract.txt
 ocr/licenses/tesseract-AUTHORS
 ocr/licenses/leptonica.txt
-ocr/licenses/eng.traineddata.txt
 ocr/licenses/chi_sim.traineddata.txt
+ocr/licenses/eng.traineddata.txt
+ocr/licenses/fra.traineddata.txt
+ocr/licenses/jpn.traineddata.txt
+ocr/licenses/kor.traineddata.txt
+ocr/licenses/rus.traineddata.txt
+ocr/licenses/spa.traineddata.txt
 ```
 
 Use the built desktop release under name `NioTranslate.exe`, the reviewed
 [aggregate notice](installer/NOTICE.txt), upstream Tesseract LICENSE and
-AUTHORS, original Leptonica license and exact model licenses from the pinned
-tessdata_fast revision. Keep build outputs and the generated include outside
+AUTHORS, original Leptonica license and exact model licenses from their pinned
+tessdata_fast revisions. Keep build outputs and the generated include outside
 both this repository and the payload. Use verified
 [Debian NSIS 3.11-1](https://packages.debian.org/source/trixie/nsis),
 `nsis_3.11-1_amd64.deb` SHA-256
@@ -156,3 +168,15 @@ payload bytes across different staging paths. Independently verify the
 compiler output, installed app/OCR behavior and redistribution obligations
 before sharing any binary. This recipe is not proof of a byte-identical clean
 rebuild, product sign-off or code signing.
+
+
+### Windows installation check
+
+The installer has one per-user Installed apps identity. Selecting another folder
+does not isolate the uninstall registration. Do not uninstall or replace an
+existing working copy just to test. With a known existing installation, inspect
+the destination in the dialog and cancel. Perform an actual install/uninstall
+acceptance only in an approved clean Windows profile or isolated VM after
+checking the candidate registration scope, running-instance behavior and shared
+resources. Verify the resulting executable, seven recognition models, chooser
+layering and right-edge pointer behavior on the same candidate used for release.

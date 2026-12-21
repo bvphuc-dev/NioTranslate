@@ -1,2 +1,19 @@
 // Default icon of the Windows executable. This does not change the rail glyph.
 1 ICON "niotranslate-cat-01.ico"
+// Native Source may use a fully opaque redirected child.
+1 24 "niotranslate-native.manifest"
+
+// Capture-time selector (the only window made topmost here). Localized via W APIs.
+// STYLE: WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTERMOUSE | DS_MODALFRAME | DS_SETFONT.
+// EXSTYLE: WS_EX_TOPMOST. Child combo: CBS_DROPDOWNLIST, not editable or sorted.
+3300 DIALOGEX 0, 0, 222, 78
+STYLE 0x80C810C0
+EXSTYLE 0x00000008
+CAPTION "NioTranslate"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "OCR", 3302, 8, 7, 206, 12
+    COMBOBOX 3301, 8, 22, 206, 110, 0x00210003
+    DEFPUSHBUTTON "OK", 1, 105, 54, 57, 16
+    PUSHBUTTON "Cancel", 2, 166, 54, 48, 16
+END

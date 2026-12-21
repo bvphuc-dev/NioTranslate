@@ -178,6 +178,9 @@ pub(crate) fn save_recorded(
     };
     let binding = planned[i];
     let chord = binding.chord.ok_or("Phím tắt không được để trống.")?;
+    #[cfg(feature = "public-prototype")]
+    let activate = true;
+    #[cfg(not(feature = "public-prototype"))]
     let activate = field != ShortcutField::Ocr || next.ocr_enabled;
     let current = ACTIVE_IDS.with(|v| v.get()[i]);
     if activate && ACTIVE_CHORDS.with(|v| v.get()[i]) == Some(chord) {
@@ -720,6 +723,7 @@ mod recorded_transaction_tests {
     #[test]
     fn all_stored_shortcuts_are_checked_even_if_ocr_is_disabled() {
         let cfg = AppSettings {
+            ocr_enabled: false,
             hotkey_ocr: "alt+k".into(),
             ..AppSettings::default()
         };

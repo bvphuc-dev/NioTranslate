@@ -13,7 +13,7 @@ use windows_sys::Win32::{
     UI::{
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
-            GetCapture, ReleaseCapture, SetCapture, VK_ADD, VK_ESCAPE, VK_HOME, VK_OEM_MINUS,
+            GetCapture, ReleaseCapture, SetCapture, VK_ADD, VK_ESCAPE, VK_F2, VK_HOME, VK_OEM_MINUS,
             VK_OEM_PLUS, VK_RETURN, VK_SPACE, VK_SUBTRACT, VK_TAB,
         },
         WindowsAndMessaging::*,
@@ -430,6 +430,16 @@ unsafe extern "system" fn window_proc(hwnd: HWND, m: u32, w: WPARAM, l: LPARAM) 
         WM_KEYDOWN => {
             match w as u16 {
                 VK_ESCAPE => close_user(hwnd),
+                VK_F2 if l & (1 << 30) == 0 => {
+                    // Don't hold the RefCell borrow during MessageBox's nested message loop.
+                    let detail = with_window(hwnd, |v| match &v.status {
+                        Status::Error(reason) => Some(wide(&format!("Chưa có bản dịch: {reason}"))),
+                        _ => None,
+                    }).flatten();
+                    if let Some(detail) = detail {
+                        MessageBoxW(hwnd, detail.as_ptr(), wide("NioTranslate · Chi tiết").as_ptr(), MB_OK | MB_ICONINFORMATION);
+                    }
+                }
                 VK_TAB if l & (1 << 30) == 0 => {
                     with_window(hwnd, |v| v.close_focus = !v.close_focus);
                     redraw(hwnd);
@@ -1145,10 +1155,43 @@ unsafe fn paint_view(hdc: HDC, client: RECT, dpi: u32, v: &Viewer) -> Option<REC
                 }
             }
         }
+        if !v.original {
+            if let Status::Error(reason) = &v.status {
+                if paint_error_card(hdc, vr, dpi, reason) { photo = Some(vr); }
+            }
+        }
         RestoreDC(hdc, old);
     }
     paint_footer(hdc, client, dpi, v);
     photo
+}
+
+/// On failure, the translation layer shows a real paragraph. The original
+/// image remains available via the ordinary image toggle. F2 always opens the
+/// entire reason, even if the viewport or font cannot fit it.
+unsafe fn paint_error_card(hdc: HDC, viewport: RECT, dpi: u32, reason: &str) -> bool {
+    if rect_w(viewport) < 1 || rect_h(viewport) < 1 { return false; }
+    let text = format!("Chưa có bản dịch:\n{reason}");
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut area = bb_inset(viewport, px(14, dpi), px(12, dpi));
+    if rect_w(area) < 1 || rect_h(area) < 1 { return false; }
+    fill(hdc, viewport, BACK);
+    let face = font(px(15, dpi), 400);
+    let previous = if face.is_null() { std::ptr::null_mut() } else { SelectObject(hdc, face) };
+    SetBkMode(hdc, TRANSPARENT as i32);
+    SetTextColor(hdc, SILVER);
+    let flags = DT_NOPREFIX | DT_WORDBREAK | DT_EDITCONTROL;
+    let mut measure = area;
+    let height = DrawTextW(hdc, units.as_ptr(), units.len() as i32, &mut measure, flags | DT_CALCRECT);
+    if height > 0 && height <= rect_h(area) && rect_w(measure) <= rect_w(area) {
+        DrawTextW(hdc, units.as_ptr(), units.len() as i32, &mut area, flags);
+    } else {
+        let hint: Vec<u16> = "Nhấn F2 để xem toàn bộ thông báo.".encode_utf16().collect();
+        DrawTextW(hdc, hint.as_ptr(), hint.len() as i32, &mut area, flags);
+    }
+    if !previous.is_null() && previous as isize != -1 { SelectObject(hdc, previous); }
+    if !face.is_null() { DeleteObject(face); }
+    true
 }
 
 fn label_area(cell: RECT, dpi: u32) -> Option<RECT> {
@@ -1243,7 +1286,7 @@ unsafe fn paint_footer(hdc: HDC, client: RECT, dpi: u32, v: &Viewer) {
     let scale = (v.view.scale * 100.0).round() as u32;
     let summary = match &v.status {
         Status::Loading => "Đang nhận dạng và dịch…".into(),
-        Status::Error(text) => format!("Chưa có bản dịch: {text}"),
+        Status::Error(_) => "Chưa có bản dịch · F2: chi tiết".into(),
         Status::Labels { labels, omitted: 0 } if labels.is_empty() => {
             "Không có vùng cần chèn bản dịch.".into()
         }

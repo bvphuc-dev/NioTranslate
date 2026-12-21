@@ -109,13 +109,56 @@ const FIELDS: [(i32, &str); 10] = [
 ];
 
 #[cfg(feature = "public-prototype")]
-const FIELDS: [(i32, &str); 5] = [
+const FIELDS: [(i32, &str); 4] = [
     (ID_TARGET, "Ngôn ngữ dịch"),
     (ID_EXPAND, "Phím mở/thu gọn"),
     (ID_TRANSLATE, "Phím mở dịch"),
-    (ID_OCR_ENABLED, "OCR màn hình"),
-    (ID_OCR_HOTKEY, "Phím chụp OCR (khi bật)"),
+    (ID_OCR_HOTKEY, "Phím chụp OCR"),
 ];
+
+// Translation destinations, not OCR languages. The optional final item preserves
+// an existing valid BCP-47 destination that is not in this curated list.
+#[cfg(feature = "public-prototype")]
+const TARGETS: &[(&str, &str)] = &[
+    ("vi", "Tiếng Việt"), ("en", "Tiếng Anh"), ("zh", "Tiếng Trung"),
+    ("zh-Hans", "Tiếng Trung giản thể"), ("zh-Hant", "Tiếng Trung phồn thể"),
+    ("ja", "Tiếng Nhật"), ("ko", "Tiếng Hàn"), ("ru", "Tiếng Nga"),
+    ("fr", "Tiếng Pháp"), ("es", "Tiếng Tây Ban Nha"), ("de", "Tiếng Đức"),
+    ("it", "Tiếng Ý"), ("pt", "Tiếng Bồ Đào Nha"), ("th", "Tiếng Thái"),
+    ("id", "Tiếng Indonesia"), ("ms", "Tiếng Mã Lai"),
+];
+
+#[cfg(feature = "public-prototype")]
+unsafe fn init_target_combo(combo: HWND, saved: &str) -> bool {
+    if combo.is_null() { return false; }
+    let mut selected = None;
+    for &(code, label) in TARGETS {
+        let idx = SendMessageW(combo, CB_ADDSTRING, 0, wide(label).as_ptr() as LPARAM);
+        if idx < 0 { return false; }
+        if code == saved { selected = Some(idx); }
+    }
+    if selected.is_none() {
+        if crate::translator::normalize_target(saved).is_err() { return false; }
+        let label = wide(&format!("Ngôn ngữ đã lưu ({saved})"));
+        let idx = SendMessageW(combo, CB_ADDSTRING, 0, label.as_ptr() as LPARAM);
+        if idx < 0 { return false; }
+        selected = Some(idx);
+    }
+    SendMessageW(combo, CB_SETCURSEL, selected.unwrap() as WPARAM, 0) >= 0
+}
+
+#[cfg(feature = "public-prototype")]
+unsafe fn selected_target(hwnd: HWND, saved: &str) -> String {
+    let combo = GetDlgItem(hwnd, ID_TARGET);
+    if combo.is_null() { return String::new(); }
+    let index = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+    if index < 0 { return String::new(); }
+    if let Some(&(code, _)) = TARGETS.get(index as usize) { return code.to_owned(); }
+    if index as usize == TARGETS.len() && crate::translator::normalize_target(saved).is_ok() {
+        return saved.to_owned();
+    }
+    String::new()
+}
 
 #[derive(Clone, Copy)]
 struct BoxAt(i32, i32, i32, i32);
@@ -218,6 +261,11 @@ pub fn show() {
     unsafe {
         let existing = current_hwnd();
         if !existing.is_null() && IsWindow(existing) != 0 {
+            #[cfg(feature = "public-prototype")]
+            if IsWindowVisible(existing) == 0 && !public_skin::refresh(existing) {
+                DestroyWindow(existing);
+                return;
+            }
             ShowWindow(existing, SW_SHOW);
             SetForegroundWindow(existing);
             return;
@@ -288,12 +336,19 @@ pub fn show() {
         }
         LIVE.with(|cell| *cell.borrow_mut() = Some(ui));
         let dpi = GetDpiForWindow(hwnd);
-        place(
+        if !place(
             hwnd,
             if dpi == 0 { GetDpiForSystem() } else { dpi },
             work,
             None,
-        );
+        ) {
+            alert(
+                null_mut(),
+                "Không tạo được khung cửa sổ Cài đặt.",
+                MB_OK | MB_ICONERROR,
+            );
+            return;
+        }
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
         #[cfg(not(feature = "public-prototype"))]
@@ -746,6 +801,12 @@ mod recorder {
             if capture_key_message(msg) {
                 return true;
             }
+            if msg.message == WM_KEYDOWN && (msg.wParam == VK_ESCAPE as WPARAM || msg.wParam == 13) {
+                let combo = GetDlgItem(hwnd, ID_TARGET);
+                if !combo.is_null() && GetFocus() == combo && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0) != 0 {
+                    return false; // Native combo closes its own popup on Escape/Enter.
+                }
+            }
             if msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE as WPARAM {
                 SendMessageW(hwnd, WM_CLOSE, 0, 0);
                 return true;
@@ -926,17 +987,7 @@ unsafe fn populate(ui: &mut Ui, instance: HINSTANCE) -> bool {
         s.hotkey_ocr,
     ];
     #[cfg(feature = "public-prototype")]
-    let values = [
-        s.target_lang,
-        s.hotkey_expand,
-        s.hotkey_translate,
-        if s.ocr_enabled {
-            OCR_ON_LABEL.into()
-        } else {
-            OCR_OFF_LABEL.into()
-        },
-        s.hotkey_ocr,
-    ];
+    let values = [s.target_lang, s.hotkey_expand, s.hotkey_translate, s.hotkey_ocr];
     let mut ok = add(
         ui,
         instance,
@@ -950,6 +1001,13 @@ unsafe fn populate(ui: &mut Ui, instance: HINSTANCE) -> bool {
         let (id, label) = (*id, *label);
         let (x, y) = field_origin(index);
         ok &= add(ui, instance, "STATIC", label, 0, BoxAt(x, y, 230, 20), 0);
+        #[cfg(feature = "public-prototype")]
+        if id == ID_TARGET {
+            ok &= add(ui, instance, "COMBOBOX", "", id, BoxAt(x, y + 24, 230, 240),
+                WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32 | CBS_HASSTRINGS as u32);
+            ok &= init_target_combo(GetDlgItem(ui.hwnd, id), value);
+            continue;
+        }
         let recordable = {
             #[cfg(feature = "public-prototype")]
             {
@@ -1212,7 +1270,7 @@ fn placement(dpi: u32, work: RECT, anchor: Option<(i32, i32)>) -> (f32, i32, i32
     )
 }
 
-unsafe fn place(hwnd: HWND, dpi: u32, work: RECT, anchor: Option<(i32, i32)>) {
+unsafe fn place(hwnd: HWND, dpi: u32, work: RECT, anchor: Option<(i32, i32)>) -> bool {
     let (k, w, h, x, y) = placement(dpi, work, anchor);
     let face = wide(if cfg!(feature = "public-prototype") {
         crate::glass_windows::ui_face()
@@ -1249,10 +1307,14 @@ unsafe fn place(hwnd: HWND, dpi: u32, work: RECT, anchor: Option<(i32, i32)>) {
         if !font.is_null() {
             DeleteObject(font);
         }
-        return;
+        return false;
     };
     #[cfg(feature = "public-prototype")]
-    public_skin::place_region(hwnd, w, h, k);
+    let standard = !crate::glass_windows::settings_physical_alpha_requested();
+    #[cfg(feature = "public-prototype")]
+    if !standard {
+        public_skin::place_region(hwnd, w, h, k);
+    }
     #[cfg(not(feature = "public-prototype"))]
     {
         let radius = ((34. * k).round() as i32).max(2);
@@ -1261,7 +1323,28 @@ unsafe fn place(hwnd: HWND, dpi: u32, work: RECT, anchor: Option<(i32, i32)>) {
             DeleteObject(region);
         }
     }
-    SetWindowPos(hwnd, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    #[cfg(feature = "public-prototype")]
+    let flags = if standard {
+        // Install the final-sized contour before painting the replacement
+        // surface. In particular, don't copy an old-DPI rectangular backing.
+        flags | SWP_NOREDRAW | SWP_NOCOPYBITS
+    } else {
+        flags
+    };
+    let positioned = SetWindowPos(hwnd, null_mut(), x, y, w, h, flags);
+    #[cfg(feature = "public-prototype")]
+    if standard && positioned == 0 {
+        DestroyWindow(hwnd);
+        // Destroying the children releases their use of the old font; LIVE
+        // respectively owns the new one until Settings is destroyed.
+        if !old_font.is_null() {
+            DeleteObject(old_font);
+        }
+        return false;
+    }
+    #[cfg(not(feature = "public-prototype"))]
+    let _ = positioned;
     let child_font = if font.is_null() {
         GetStockObject(DEFAULT_GUI_FONT)
     } else {
@@ -1283,8 +1366,12 @@ unsafe fn place(hwnd: HWND, dpi: u32, work: RECT, anchor: Option<(i32, i32)>) {
         DeleteObject(old_font);
     }
     #[cfg(feature = "public-prototype")]
-    public_skin::refresh(hwnd);
+    if !public_skin::refresh(hwnd) {
+        DestroyWindow(hwnd);
+        return false;
+    }
     InvalidateRect(hwnd, null(), 1);
+    true
 }
 
 fn scale(hwnd: HWND) -> f32 {
@@ -1357,12 +1444,16 @@ fn apply_public_controls(
     // The hidden appearance/locale preferences remain in the typed disk schema.
     // Reading only visible HWND values preserves the previously loaded settings.
     current.target_lang = value(ID_TARGET);
-    current.ocr_enabled = value(ID_OCR_ENABLED) == OCR_ON_LABEL;
+    current.ocr_enabled = true;
     current
 }
 
 unsafe fn persist(hwnd: HWND) {
-    let value = |id| get_text(GetDlgItem(hwnd, id)).trim().to_owned();
+    let value = |id| {
+        #[cfg(feature = "public-prototype")]
+        if id == ID_TARGET { return selected_target(hwnd, &settings_current().target_lang); }
+        get_text(GetDlgItem(hwnd, id)).trim().to_owned()
+    };
     #[cfg(feature = "public-prototype")]
     let mut s = apply_public_controls(settings_current(), value);
     #[cfg(not(feature = "public-prototype"))]
@@ -1456,8 +1547,6 @@ unsafe fn persist(hwnd: HWND) {
         (filled_model, s.api_key.clone())
     };
     #[cfg(feature = "public-prototype")]
-    let normalized_target = s.target_lang.clone();
-    #[cfg(feature = "public-prototype")]
     let result = startup_form::save_manually(hwnd, || save_settings(s));
     #[cfg(not(feature = "public-prototype"))]
     let result = save_settings(s);
@@ -1470,8 +1559,6 @@ unsafe fn persist(hwnd: HWND) {
                     set_text(hwnd, ID_MODEL, model);
                 }
             }
-            #[cfg(feature = "public-prototype")]
-            set_text(hwnd, ID_TARGET, &normalized_target);
             #[cfg(not(feature = "public-prototype"))]
             if restore_ocr_hotkey {
                 set_text(hwnd, ID_OCR_HOTKEY, DEFAULT_OCR_HOTKEY);
@@ -1895,17 +1982,31 @@ mod public_skin {
         });
     }
 
-    pub(super) unsafe fn refresh(hwnd: HWND) {
+    pub(super) unsafe fn refresh(hwnd: HWND) -> bool {
         if current_hwnd() != hwnd || REFRESHING.with(|v| v.replace(true)) {
-            return;
+            return true;
         }
-        if glass_windows::settings_physical_alpha_requested() {
+        let physical = glass_windows::settings_physical_alpha_requested();
+        let clipped = if physical {
             physical_refresh(hwnd);
+            true
         } else {
             BACKDROP.with(|v| v.set(glass_windows::apply_acrylic(hwnd)));
-        }
+            // Apply the shape to the actual window after the backdrop is
+            // configured. A colored/acrylic square is not a safe fallback.
+            attach_standard_contour(hwnd)
+        };
         REFRESHING.with(|v| v.set(false));
-        RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+        if clipped {
+            let frame = if physical { 0 } else { RDW_FRAME };
+            RedrawWindow(
+                hwnd,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ALLCHILDREN | frame,
+            );
+        }
+        clipped
     }
 
     fn has_backdrop() -> bool {
@@ -2057,19 +2158,45 @@ mod public_skin {
             let face = glass_windows::panel_body_at(t);
             let tint = |rgb| glass_windows::mix_rgb(rgb, 0x0D1726, 0.24);
             let base = if self.translucent {
-                // Darker blue tint, not an opacity increase. Keep the validated
-                // A/B transmission invariant for the centre of the pane.
-                pbgra(tint(face.rgb), face.alpha * fill)
+                // Shade only the translucent pigment, not its opacity.
+                // Leave the complete original rim and glint untouched.
+                let k = self.dpi_scale;
+                let feather = ((depth - 2.75 * k) / (6. * k).max(f32::EPSILON)).clamp(0., 1.);
+                let smoke = glass_windows::mix_rgb(tint(face.rgb), 0x090D15, 0.11 * feather);
+                pbgra(smoke, face.alpha * fill)
             } else {
                 pbgra(tint(glass_windows::panel_fallback_at(t)), fill)
             };
             let line = (self.dpi_scale + 0.5 - depth).clamp(0., 1.) * fill;
-            if line == 0. {
+            let pane = if line == 0. {
                 base
             } else {
                 let rim = glass_windows::rail_rim_at(t);
                 over(pbgra(rim.rgb, 0.62 * rim.alpha * line), base)
+            };
+            self.upper_left_glint(x, y, depth, pane)
+        }
+
+        fn upper_left_glint(self, x: i32, y: i32, depth: f32, pane: u32) -> u32 {
+            let k = self.dpi_scale;
+            let px = x as f32 + 0.5;
+            let py = y as f32 + 0.5;
+            // A stationary blue-silver reflection on this arc alone. Keep
+            // the rest of the panel, the opaque palette and coverage intact.
+            if !self.translucent || px >= 58. * k || py >= 27. * k || depth >= 2.75 * k {
+                return pane;
             }
+            let alpha = pane >> 24;
+            if alpha == 0 {
+                return pane;
+            }
+            let ox = (px / k - 24.) / 34.;
+            let oy = (py / k - 4.) / 23.;
+            let spot = (1. - ox * ox - oy * oy).max(0.);
+            let rim = 1. - depth.max(0.) / (2.75 * k);
+            let strength = 0.24 * spot * spot * rim * rim;
+            let silver = pbgra(0xD4E8FC, alpha as f32 / 255.);
+            (pane & 0xff00_0000) | glass_windows::mix_rgb(pane, silver, strength)
         }
 
         fn pixel(self, x: i32, y: i32) -> u32 {
@@ -2180,6 +2307,41 @@ mod public_skin {
             DeleteObject(region);
             false
         }
+    }
+
+    unsafe fn attach_standard_contour(hwnd: HWND) -> bool {
+        let mut client: RECT = zeroed();
+        let mut window: RECT = zeroed();
+        let mut origin = POINT { x: 0, y: 0 };
+        if GetClientRect(hwnd, &mut client) == 0
+            || GetWindowRect(hwnd, &mut window) == 0
+            || ClientToScreen(hwnd, &mut origin) == 0
+        {
+            return false;
+        }
+        let w = client.right - client.left;
+        let h = client.bottom - client.top;
+        if w <= 0 || h <= 0 {
+            return false;
+        }
+        // The ordinary Settings surface may choose translucent or solid
+        // paint after accessibility/OS changes. The translucent support is
+        // the smaller one: never admit an unpainted acrylic corner pixel.
+        let region = physical_region(Shell::new(w, h, scale(hwnd), true));
+        if region.is_null() {
+            return false;
+        }
+        // The paint coordinates are client-relative; USER expects
+        // window-relative clipping coordinates. The normal popup offset is zero.
+        let dx = origin.x - window.left;
+        let dy = origin.y - window.top;
+        if ((dx != 0 || dy != 0) && OffsetRgn(region, dx, dy) == 0)
+            || SetWindowRgn(hwnd, region, IsWindowVisible(hwnd)) == 0
+        {
+            DeleteObject(region); // ownership never transferred on failure.
+            return false;
+        }
+        true
     }
 
     unsafe fn region_for_current_window(hwnd: HWND, physical: bool) -> bool {
@@ -3510,7 +3672,6 @@ mod public_skin {
                     ID_TARGET,
                     ID_EXPAND,
                     ID_TRANSLATE,
-                    ID_OCR_ENABLED,
                     ID_OCR_HOTKEY
                 ]
             );
@@ -3524,7 +3685,7 @@ mod public_skin {
                 visited.push(id);
                 (if id == ID_TARGET { "en" } else { OCR_ON_LABEL }).into()
             });
-            assert_eq!(visited, [ID_TARGET, ID_OCR_ENABLED]);
+            assert_eq!(visited, [ID_TARGET]);
             assert_eq!((next.theme, next.locale), (settings.theme, settings.locale));
             assert_eq!(next.target_lang, "en");
             assert!(next.ocr_enabled);
@@ -3562,7 +3723,7 @@ mod public_skin {
                     font: null_mut(),
                 };
                 assert!(populate(&mut ui, instance));
-                for id in [ID_THEME, ID_LOCALE, ID_URL, ID_MODEL, ID_KEY] {
+                for id in [ID_THEME, ID_LOCALE, ID_URL, ID_MODEL, ID_KEY, ID_OCR_ENABLED] {
                     assert!(GetDlgItem(hwnd, id).is_null(), "unexpected child id {id}");
                 }
                 for id in FIELDS.map(|(id, _)| id).into_iter().chain([
@@ -3573,6 +3734,14 @@ mod public_skin {
                 ]) {
                     assert!(!GetDlgItem(hwnd, id).is_null(), "missing child id {id}");
                 }
+                let combo = GetDlgItem(hwnd, ID_TARGET);
+                assert_eq!((GetWindowLongPtrW(combo, GWL_STYLE) as u32) & 3, CBS_DROPDOWNLIST as u32);
+                assert_eq!(selected_target(hwnd, "vi"), "vi");
+                SendMessageW(combo, CB_SETCURSEL, 6, 0);
+                assert_eq!(selected_target(hwnd, "vi"), "ko");
+                SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+                assert!(init_target_combo(combo, "sr-Latn-RS"));
+                assert_eq!(selected_target(hwnd, "sr-Latn-RS"), "sr-Latn-RS");
                 let startup = GetDlgItem(hwnd, ID_STARTUP_SWITCH);
                 assert_eq!(get_text(startup), "Khởi động cùng Windows: Tắt");
                 startup_form::click(hwnd);
@@ -3989,7 +4158,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             if msg == WM_SETTINGCHANGE && w as u32 == SPI_SETWORKAREA {
                 public_skin::request_reflow(hwnd);
             }
-            public_skin::refresh(hwnd);
+            if !public_skin::refresh(hwnd) {
+                DestroyWindow(hwnd);
+            }
             return 0;
         }
         #[cfg(feature = "public-prototype")]

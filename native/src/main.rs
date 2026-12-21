@@ -2,6 +2,8 @@
 #![cfg(windows)]
 
 mod capture_select;
+mod ocr_language_chooser;
+mod ocr_page;
 mod composer;
 mod glass_windows;
 mod hotkeys;
@@ -211,14 +213,7 @@ pub fn save_settings(next: AppSettings) -> Result<(), String> {
     {
         return Err("Bấm trực tiếp ô phím tắt để đổi tổ hợp.".into());
     }
-    if prev.ocr_enabled != next.ocr_enabled {
-        hotkeys::apply_ocr_toggle(hwnd, &next, || persist_public_settings(next.clone()))?;
-        if !next.ocr_enabled {
-            screen_flow::disable_from_settings();
-        }
-    } else {
-        persist_public_settings(next)?;
-    }
+    persist_public_settings(next)?;
     Ok(())
 }
 
@@ -270,6 +265,12 @@ pub fn save_settings(mut next: AppSettings) -> Result<(), String> {
     persisted
 }
 
+#[cfg(feature = "public-prototype")]
+fn screen_hotkey(settings: &AppSettings) -> &str {
+    &settings.hotkey_ocr
+}
+
+#[cfg(not(feature = "public-prototype"))]
 fn screen_hotkey(settings: &AppSettings) -> &str {
     if settings.ocr_enabled {
         &settings.hotkey_ocr
@@ -514,7 +515,7 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
     if !STOPPING.with(Cell::get) {
         if let Some(action) = tray::handle(msg, w, l) {
             match action {
-                tray::Action::Show if !STOPPING.with(Cell::get) => rail::show(),
+                tray::Action::Show if !STOPPING.with(Cell::get) && !screen_flow::is_selecting() => rail::show(),
                 tray::Action::Settings => show_settings(),
                 tray::Action::Screen => show_screen_capture(),
                 tray::Action::Quit if !STOPPING.with(Cell::get) => {
@@ -534,11 +535,14 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             show_settings();
             0
         }
-        tray::ACTIVATE_EXISTING if !STOPPING.with(Cell::get) => {
+        tray::ACTIVATE_EXISTING if !STOPPING.with(Cell::get) && !screen_flow::is_selecting() => {
             rail::show();
             0
         }
         WM_HOTKEY if !STOPPING.with(Cell::get) => {
+            // A modal capture chooser can pump controller messages; leave the
+            // rail, composer and capture shortcut inert until that scope exits.
+            if screen_flow::is_selecting() { return 0; }
             let Some(id) = hotkeys::logical_hotkey(w as i32, l) else {
                 return 0;
             };
@@ -678,7 +682,7 @@ fn main() {
         }
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if settings_ui::pretranslate_message(&msg) {
+            if settings_ui::pretranslate_message(&msg) || composer::pretranslate_message(&msg) {
                 continue;
             }
             TranslateMessage(&msg);

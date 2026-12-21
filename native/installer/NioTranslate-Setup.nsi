@@ -14,9 +14,8 @@ UninstallIcon "${__FILEDIR__}/NioTranslate-Setup.ico"
 InstallColors /windows
 ShowInstDetails hide
 ShowUnInstDetails hide
-DirText "Bấm Duyệt để chọn ổ đĩa. Đường dẫn bên dưới phải là thư mục mới." "Thư mục cài đặt" "&Duyệt..." "Chọn vị trí cài NioTranslate"
 CompletedText "Đã cài xong. Mở NioTranslate.exe trong thư mục vừa chọn."
-Page directory
+Page custom NioDestinationCreate NioDestinationLeave ": Thư mục cài đặt"
 Page instfiles
 Page custom NioFinishCreate NioFinishLeave ": Hoàn tất"
 UninstPage uninstConfirm
@@ -188,15 +187,107 @@ Function .onInit
     SetShellVarContext current
 FunctionEnd
 
-Function .onVerifyInstDir
-  ; Read-only while the Directory page changes.
+Var NioDestinationEdit
+
+Function NioDestinationRefresh
+  ${NSD_GetText} $NioDestinationEdit $INSTDIR
   Call NioNormalizeDestination
-  StrCmp $9 1 0 invalid_directory
+  StrCmp $9 1 0 destination_enable
   Call NioVerifyNewDestination
-  StrCmp $9 1 approved_directory
-  invalid_directory:
-    Abort
-  approved_directory:
+  destination_enable:
+    GetDlgItem $R0 $HWNDPARENT 1
+    EnableWindow $R0 $9
+FunctionEnd
+
+Function NioDestinationChanged
+  Pop $R0 ; nsDialogs passes the control HWND.
+  Call NioDestinationRefresh
+FunctionEnd
+
+Function NioDestinationBrowse
+  Pop $R0
+  StrCpy $9 0
+  ; The stock directory dialog calls .onVerifyInstDir on the existing
+  ; parent before appending the product name. Pick an existing parent
+  ; independently, without offering the Shell a New Folder button.
+  StrCpy $5 0
+  System::Call '*(&w64 "Chọn ổ đĩa hoặc thư mục cha.")p.r5'
+  StrCmp $5 0 destination_browse_done
+  StrCmp $5 "" destination_browse_done
+  System::Alloc 520
+  Pop $6
+  StrCmp $6 0 destination_browse_free_title
+  StrCmp $6 "" destination_browse_free_title
+  ; BIF_RETURNONLYFSDIRS | BIF_NONEWFOLDERBUTTON, old tree: no drag/drop.
+  StrCpy $7 0
+  System::Call '*(p $HWNDPARENT,p 0,p r6,p r5,i 0x201,p 0,p 0,i 0)p.r7'
+  StrCmp $7 0 destination_browse_free_display
+  StrCmp $7 "" destination_browse_free_display
+  StrCpy $8 0
+  System::Call 'shell32::SHBrowseForFolderW(p r7)p.r8'
+  StrCpy $9 0
+  StrCmp $8 0 destination_browse_free_info
+  StrCmp $8 "" destination_browse_free_info
+  System::Call 'shell32::SHGetPathFromIDListW(p r8,w .r0)i.r9'
+  System::Call 'ole32::CoTaskMemFree(p r8)'
+  destination_browse_free_info:
+    System::Free $7
+  destination_browse_free_display:
+    System::Free $6
+  destination_browse_free_title:
+    System::Free $5
+  destination_browse_done:
+    StrCmp $9 1 0 destination_browse_return
+    StrCpy $R1 $0 2 1
+    StrCmp $R1 ":\" 0 destination_browse_return
+    StrCpy $R1 $0 1 -1
+    StrCmp $R1 "\" 0 destination_browse_name
+    StrCpy $0 $0 -1
+  destination_browse_name:
+    StrCpy $R1 $0 13 -13
+    StrCmp $R1 "\NioTranslate" destination_browse_update
+    StrCpy $0 "$0\NioTranslate"
+  destination_browse_update:
+    ${NSD_SetText} $NioDestinationEdit $0
+    Call NioDestinationRefresh
+  destination_browse_return:
+FunctionEnd
+
+Function NioDestinationCreate
+  nsDialogs::Create 1018
+  Pop $0
+  StrCmp $0 error destination_ui_failed
+  StrCmp $0 0 destination_ui_failed
+  ${NSD_CreateLabel} 0 0 100% 24u "Bấm Duyệt để chọn ổ đĩa hoặc thư mục cha.$\r$\nThư mục cài NioTranslate chỉ được tạo khi bấm Cài đặt."
+  Pop $0
+  ${NSD_CreateLabel} 0 31u 100% 12u "Thư mục cài đặt:"
+  Pop $0
+  ${NSD_CreateDirRequest} 0 45u 78% 14u "$INSTDIR"
+  Pop $NioDestinationEdit
+  StrCmp $NioDestinationEdit error destination_ui_failed
+  StrCmp $NioDestinationEdit 0 destination_ui_failed
+  ${NSD_CreateButton} 80% 45u 20% 14u "&Duyệt..."
+  Pop $0
+  StrCmp $0 error destination_ui_failed
+  StrCmp $0 0 destination_ui_failed
+  ${NSD_OnClick} $0 NioDestinationBrowse
+  ${NSD_OnChange} $NioDestinationEdit NioDestinationChanged
+  GetDlgItem $R0 $HWNDPARENT 1
+  StrCmp $R0 0 destination_ui_failed
+  ${NSD_SetText} $R0 "Cài &đặt"
+  Call NioDestinationRefresh
+  nsDialogs::Show
+  Return
+  destination_ui_failed:
+    SetErrorLevel 1
+    Quit
+FunctionEnd
+
+Function NioDestinationLeave
+  Call NioDestinationRefresh
+  StrCmp $9 1 destination_leave_done
+  Abort
+  destination_leave_done:
 FunctionEnd
 
 !macro NioCreateSubdir REL

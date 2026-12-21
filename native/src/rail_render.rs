@@ -395,8 +395,8 @@ fn paint(surface: &Surface, d2d: &ID2D1Factory, frame: Frame, visual: Visual) ->
         };
         let opacity = |rest, full| mix(rest, full, frame.openness);
         let material = gradient(&[
-            (0.0, 0x536B82, opacity(0.58, 0.66)),
-            (0.35, 0x273D54, opacity(0.61, 0.65)),
+            (0.0, 0x4D647B, opacity(0.58, 0.66)),
+            (0.35, 0x263B52, opacity(0.61, 0.65)),
             (1.0, 0x101D2E, opacity(0.63, 0.68)),
         ])?;
         let rim = gradient(&[

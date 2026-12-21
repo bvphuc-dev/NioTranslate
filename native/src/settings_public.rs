@@ -32,7 +32,7 @@ impl Default for AppSettings {
             target_lang: "vi".into(),
             hotkey_expand: "Alt+K".into(),
             hotkey_translate: "Alt+Shift+D".into(),
-            ocr_enabled: false,
+            ocr_enabled: true,
             hotkey_ocr: DEFAULT_OCR_HOTKEY.into(),
             auto_launch: false,
         }
@@ -65,7 +65,7 @@ impl From<&AppSettings> for DiskPreferences {
             target_lang: s.target_lang.clone(),
             hotkey_expand: s.hotkey_expand.clone(),
             hotkey_translate: s.hotkey_translate.clone(),
-            ocr_enabled: s.ocr_enabled,
+            ocr_enabled: true,
             hotkey_ocr: s.hotkey_ocr.clone(),
         }
     }
@@ -81,7 +81,7 @@ impl DiskPreferences {
             target_lang: self.target_lang,
             hotkey_expand: self.hotkey_expand,
             hotkey_translate: self.hotkey_translate,
-            ocr_enabled: self.ocr_enabled,
+            ocr_enabled: true, // legacy false no longer disables an explicit capture
             hotkey_ocr: self.hotkey_ocr,
             ..AppSettings::default()
         };
@@ -220,6 +220,7 @@ impl PublicPreferences {
         if let Some(e) = &self.error {
             return Err(e.clone());
         }
+        next.ocr_enabled = true;
         next.auto_launch = false;
         next.placement = "edge-right".into();
         next.target_lang =
@@ -315,10 +316,10 @@ mod tests {
         assert!(installed_preferences_path(Path::new("NioTranslate.exe")).is_none());
     }
     #[test]
-    fn roundtrip_only_allowlist_and_ocr_defaults_off() {
+    fn roundtrip_only_allowlist_and_ocr_always_ready() {
         let f = TestFile::new();
         let mut prefs = PublicPreferences::load(f.0.clone());
-        assert!(!prefs.settings().ocr_enabled);
+        assert!(prefs.settings().ocr_enabled);
         let mut next = prefs.settings().clone();
         next.hotkey_ocr = "Ctrl+Shift+U".into();
         next.ocr_enabled = true;
@@ -331,6 +332,15 @@ mod tests {
         next.theme = "light".into();
         prefs.save(next.clone()).unwrap();
         assert_eq!(PublicPreferences::load(f.0.clone()).settings(), &next);
+    }
+    #[test]
+    fn legacy_ocr_off_keeps_the_chord_and_becomes_ready() {
+        let mut disk = DiskPreferences::from(&AppSettings::default());
+        disk.ocr_enabled = false;
+        disk.hotkey_ocr = "Ctrl+Shift+U".into();
+        let loaded = disk.apply().unwrap();
+        assert!(loaded.ocr_enabled);
+        assert_eq!(loaded.hotkey_ocr, "Ctrl+Shift+U");
     }
     #[test]
     fn invalid_unknown_future_and_changed_files_preserved() {
@@ -378,7 +388,7 @@ mod tests {
         assert_eq!(p.settings(), &AppSettings::default());
         let mut n = p.settings().clone();
         n.hotkey_ocr = n.hotkey_expand.clone();
-        assert!(!n.ocr_enabled);
+        assert!(n.ocr_enabled);
         assert!(p.save(n).is_err());
         assert_eq!(fs::read(&f.0).unwrap(), old);
     }
